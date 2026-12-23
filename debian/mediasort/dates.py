@@ -107,12 +107,13 @@ def poids_originaux():
     return sum(os.path.getsize(os.path.join(d, n)) for d, _, noms in os.walk(core.DOSSIER_ORIGINAUX) for n in noms)
 
 
-def appliquer(fichiers, interne=True, modification=True, garder=True, progression=None, stop=None, taille_lot=20):
+def appliquer(fichiers, interne=True, modification=True, garder=True, progression=None, stop=None, taille_lot=20,
+              journal=None):
     """Renvoie (nombre de dates internes écrites, nombre de dates de modification remises, erreurs)."""
     lots = [(f, date_a_ecrire(f)) for f in fichiers]
     lots = [(f, d) for f, d in lots if d]
     n_int, n_mod, erreurs = 0, 0, []
-    with core.Journal(f'Correction des dates de {len(lots)} fichier(s)') as j:
+    with core.ouvrir_journal(f'Correction des dates de {len(lots)} fichier(s)', journal) as j:
         coffre = os.path.join(core.DOSSIER_ORIGINAUX, j.nom)
         for i in range(0, len(lots), taille_lot):
             if stop and stop():

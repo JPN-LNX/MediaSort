@@ -12,13 +12,13 @@ from PyQt5.QtWidgets import (QAbstractItemView, QAction, QApplication, QCheckBox
                              QLabel, QLineEdit, QMainWindow, QMenu, QMessageBox, QProgressBar, QPushButton,
                              QSizePolicy, QSplitter, QStackedWidget, QTableView, QToolButton, QTreeView, QVBoxLayout, QWidget)
 
-from . import core, doublons, outils
+from . import core, doublons, outils, propositions
 from .accueil import Accueil
 
-VERSION = '2.2.3'
+VERSION = '2.3'
 COLS = ['', 'Nom actuel', 'Prise de vue', 'Date du nom', 'Modification', 'Création', 'Problème de date', 'Nouveau nom',
-        'Date retenue', 'Dossier', 'Lieu']
-C_COCHE, C_NOM, C_PRISE, C_DNOM, C_MODIF, C_CREA, C_ANO, C_NOUV, C_RET, C_DOS, C_LIEU = range(11)
+        'Date retenue', 'Dossier', 'Lieu', 'Correction proposée']
+C_COCHE, C_NOM, C_PRISE, C_DNOM, C_MODIF, C_CREA, C_ANO, C_NOUV, C_RET, C_DOS, C_LIEU, C_PROP = range(12)
 COULEURS = {3: QColor(214, 69, 65, 60), 2: QColor(230, 160, 40, 55), 1: QColor(120, 130, 145, 40)}
 AIDES = {
     C_PRISE: "Date enregistrée par l'appareil dans la photo ou la vidéo",
@@ -47,9 +47,10 @@ QPushButton#principal:disabled { background: palette(midlight); color: palette(m
 # mode -> (titre, consigne, filtre de départ, colonnes montrées ou None pour toutes)
 MODES = {
     'dates': ('Corriger les dates',
-              'Voici les fichiers dont la date semble fausse. <b>1.</b> Sélectionnez ceux qui vont ensemble. '
-              '<b>2.</b> Indiquez leur vraie date. <b>3.</b> Inscrivez-la dans les fichiers.',
-              '!', {C_NOM, C_ANO, C_PRISE, C_RET, C_DOS}),
+              'Cliquez sur « Corrections proposées » pour vérifier ce que MediaSort peut corriger seul. '
+              'Pour les autres : <b>1.</b> sélectionnez les fichiers, <b>2.</b> indiquez leur vraie date, '
+              '<b>3.</b> inscrivez-la.',
+              '!', {C_NOM, C_ANO, C_PROP, C_PRISE, C_RET, C_DOS}),
     'renommer': ('Renommer',
                  'Vérifiez les nouveaux noms, décochez ce que vous ne voulez pas changer, puis cliquez sur Renommer. '
                  'Les fichiers dont la date est douteuse ne sont pas cochés.',
@@ -139,6 +140,7 @@ class Modele(QAbstractTableModel):
                     C_CREA: str(f.creation or '9'), C_ANO: str(9 - f.gravite) + ','.join(f.anomalies),
                     C_NOUV: (f.nouveau or '\uffff').lower(), C_RET: str(f.retenue.d if f.retenue else '9'),
                     C_DOS: f.dossier.lower(),
+                    C_PROP: self.proposition(f) or '\uffff',
                     C_LIEU: (f.pays + f.ville or '\uffff').lower()}[c]
         if role in (Qt.DisplayRole, Qt.EditRole):
             if c == C_NOM:
@@ -160,6 +162,8 @@ class Modele(QAbstractTableModel):
             if c == C_DOS:
                 r = os.path.relpath(f.dossier, self.racine)
                 return '' if r == '.' else r
+            if c == C_PROP:
+                return self.proposition(f)
             if c == C_LIEU:
                 return f.lieu or ('Position GPS' if f.gps else '')
         if role == Qt.BackgroundRole and c == C_ANO and f.gravite:
@@ -170,6 +174,16 @@ class Modele(QAbstractTableModel):
             if c in (C_NOM, C_NOUV, C_DOS):
                 return self.data(i, Qt.DisplayRole)
         return None
+
+    @staticmethod
+    def proposition(f):
+        p = propositions.proposer(f)
+        if not p or p.groupe == propositions.COPIE:
+            return ''
+        if p.groupe == propositions.DOUTE:
+            return 'À vous de choisir'
+        origine = {'prise': 'prise de vue', 'nom': 'nom du fichier', 'voisines': 'photos voisines'}[p.choix[0]]
+        return f'{p.moment(p.choix[0]).texte()} ({origine})'
 
     def setData(self, i, v, role=Qt.EditRole):
         f = self.l[i.row()]
@@ -387,11 +401,12 @@ class Fenetre(QMainWindow):
         h = self.table.horizontalHeader()
         h.setSectionResizeMode(QHeaderView.Interactive)
         h.setStretchLastSection(True)
-        for c, w in enumerate((30, 230, 165, 165, 165, 165, 230, 260, 230, 200, 170)):
+        for c, w in enumerate((30, 230, 165, 165, 165, 165, 230, 260, 230, 200, 170, 270)):
             self.table.setColumnWidth(c, w)
         # l'essentiel d'abord : incohérences et nouveau nom juste après le nom actuel
         h.moveSection(C_ANO, 2)
         h.moveSection(C_NOUV, 3)
+        h.moveSection(h.visualIndex(C_PROP), 3)
         self.table.setContextMenuPolicy(Qt.CustomContextMenu)
         self.table.customContextMenuRequested.connect(self.menu_ligne)
         self.table.doubleClicked.connect(lambda i: i.column() != C_NOUV and self.ouvrir(self.ligne(i)))
@@ -429,8 +444,11 @@ class Fenetre(QMainWindow):
         self.b_selection = QPushButton('Tout sélectionner')
         self.b_selection.clicked.connect(self.table.selectAll)
         self.b_ecrire = QPushButton('Inscrire les dates dans les fichiers…')
-        self.b_ecrire.setObjectName('principal')
         self.b_ecrire.clicked.connect(self.ecrire_dates)
+        self.b_prop = QPushButton('Corrections proposées…')
+        self.b_prop.setObjectName('principal')
+        self.b_prop.setToolTip('Dates tirées du nom, conflits entre le nom et la prise de vue…')
+        self.b_prop.clicked.connect(self.corrections)
         l1, l2 = QHBoxLayout(), QHBoxLayout()
         l1.setContentsMargins(0, 0, 0, 0)
         l1.addWidget(QLabel('Modèle de nom :'))
@@ -442,10 +460,11 @@ class Fenetre(QMainWindow):
             l2.addWidget(w)
         l2.addStretch(1)
         l2.addWidget(self.b_ecrire)
+        l2.addWidget(self.b_prop)
         l2.addWidget(self.b_renommer)
         self.par_mode = {self.b_cocher: ('renommer', 'parcourir'), b_deco: ('renommer', 'parcourir'),
                          self.b_modele: ('renommer',), self.b_selection: ('dates',),
-                         self.b_date: ('dates', 'parcourir'), self.b_ecrire: ('dates', 'parcourir'),
+                         self.b_date: ('dates', 'parcourir'), self.b_ecrire: ('dates', 'parcourir'), self.b_prop: ('dates',),
                          self.b_renommer: ('renommer', 'parcourir'), self.arbre: ('parcourir',)}
 
         # aperçu
@@ -554,6 +573,7 @@ class Fenetre(QMainWindow):
                 ('Voir sur une carte…', 'carte', 'Ctrl+M'), ('Vérifier une sauvegarde…', 'sauvegarde', None),
                 ('Fichiers abîmés…', 'abimes', None)):
             self.action(m, titre, lambda c=c: self.lancer(c), touche)
+        self.liste_seule.append(self.action(m, 'Corrections de dates proposées…', self.corrections, 'Ctrl+P'))
         self.liste_seule.append(self.action(m, 'Inscrire les dates dans les fichiers…', self.ecrire_dates, 'Ctrl+I'))
         m.addSeparator()
         self.a_annuler = self.action(m, 'Annuler la dernière action…', self.annuler, 'Ctrl+Z')
@@ -785,6 +805,10 @@ class Fenetre(QMainWindow):
                               f'{g} avec une date douteuse{f" · {n} cochés" if n else ""}'.strip())
         elif not self.fil:
             self.etat.setText('Aucun fichier dans ce dossier.' if self.frais else '')
+        n = sum(1 for f in l if (p := propositions.proposer(f)) and p.groupe != propositions.COPIE) \
+            if self.mode == 'dates' and not self.fil else 0
+        self.b_prop.setText(f'Corrections proposées ({n})…' if n else 'Corrections proposées…')
+        self.b_prop.setEnabled(bool(l) and not self.fil)
         # jamais de liste blanche sans explication
         rien = self.filtre.rowCount() == 0
         self.table.setVisible(not rien)
@@ -994,6 +1018,21 @@ class Fenetre(QMainWindow):
                 self.reevaluer()
                 self.maj()
                 self.bilan(d.resume, d.erreurs)
+
+    def corrections(self):
+        if not self.pret():
+            return
+        l = [p for p in map(propositions.proposer, self.modele.l) if p]
+        if not l:
+            QMessageBox.information(self, 'Corrections proposées', 'Aucune correction à proposer dans ce dossier.\n\n'
+                                    'Si une date reste fausse, sélectionnez la photo et indiquez sa vraie date.')
+            return
+        d = outils.Corrections(l, confirmer, self)
+        if d.exec_():
+            self.dernier_bilan = None
+            self.reevaluer()
+            self.maj()
+            self.bilan(d.resume, d.erreurs)
 
     def ranger(self):
         if self.pret():

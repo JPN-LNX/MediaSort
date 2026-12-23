@@ -10,7 +10,7 @@ from PyQt5.QtWidgets import (QCheckBox, QComboBox, QDialog, QFileDialog, QGridLa
                              QMessageBox, QProgressDialog, QPushButton, QSplitter, QTreeWidget,
                              QTreeWidgetItem, QVBoxLayout)
 
-from . import abimes, core, dates, doublons, rangement, sauvegarde
+from . import abimes, core, dates, doublons, propositions, rangement, sauvegarde
 
 ROUGE, ORANGE, VERT = QColor(214, 69, 65, 60), QColor(230, 160, 40, 55), QColor(70, 140, 90, 45)
 
@@ -204,6 +204,115 @@ class EcrireDates(QDialog):
         r, e = executer(self, 'Écriture des dates', lambda p, s: dates.appliquer(lot, i, m, g, p, s))
         n, k, self.erreurs = r or (0, 0, [e])
         self.resume = f'{n} date(s) interne(s) écrite(s) et vérifiée(s), {k} date(s) de modification remise(s).'
+        self.accept()
+
+
+class Corrections(QDialog):
+    """Aperçu des corrections proposées : une case par fichier, et un choix en cas de conflit."""
+
+    def __init__(self, props, confirmer, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle('Corrections proposées')
+        self.setWindowFlag(Qt.WindowMaximizeButtonHint)
+        self.resize(1260, 700)
+        self.confirmer, self.resume, self.erreurs = confirmer, '', []
+        self.arbre = arbre(['Fichier', 'Problème', 'Date à utiliser', 'Ce qui va changer'], (270, 200, 300, 440))
+        self.arbre.setUniformRowHeights(False)
+        self.lignes = []                # (proposition, ligne, liste de choix ou None)
+        for g, titre in propositions.TITRES.items():
+            l = [p for p in props if p.groupe == g]
+            if not l:
+                continue
+            h = QTreeWidgetItem([f'{titre} ({len(l)})'])
+            h.setFlags(h.flags() | Qt.ItemIsUserCheckable | Qt.ItemIsAutoTristate)
+            for c in range(4):
+                h.setBackground(c, QBrush(ORANGE if g in (propositions.FAUSSE, propositions.DOUTE) else VERT))
+            self.arbre.addTopLevelItem(h)
+            h.setFirstColumnSpanned(True)
+            for p in l:
+                self.ajouter(h, p)
+            h.setExpanded(g != propositions.COPIE)
+        self.garder = QCheckBox('Garder une copie des originaux, pour pouvoir tout annuler avec Ctrl+Z')
+        self.garder.setChecked(True)
+        self.info = texte_simple('')
+        l = QVBoxLayout(self)
+        l.addWidget(texte_simple('Vérifiez les propositions, puis décochez celles dont vous ne voulez pas. '
+                                 'Double-cliquez sur une ligne pour ouvrir la photo.'))
+        l.addWidget(self.arbre, 1)
+        l.addWidget(self.garder)
+        l.addWidget(self.info)
+        h, self.go = boutons(self, 'Corriger', self.lancer)
+        l.addLayout(h)
+        self.arbre.itemChanged.connect(self.compter)
+        self.arbre.itemDoubleClicked.connect(ouvrir)
+        self.compter()
+
+    @staticmethod
+    def libelle(p, cle):
+        m = p.moment(cle)
+        t = m.texte() + (' (heure inconnue : midi)' if m.p == 'jour' else '')
+        return {'prise': 'Prise de vue', 'nom': 'Nom', 'voisines': 'Photos voisines'}[cle] + ' : ' + t
+
+    def ajouter(self, h, p):
+        f = p.fichier
+        x = QTreeWidgetItem([f.nom, ' · '.join(core.ANOMALIES[a][1] for a in f.anomalies)])
+        x.setData(0, Qt.UserRole, f.chemin)
+        x.setToolTip(0, f.chemin)
+        x.setToolTip(1, '\n'.join(f.anomalies.values()))
+        x.setFlags(x.flags() | Qt.ItemIsUserCheckable)
+        x.setCheckState(0, Qt.Checked if p.cochee else Qt.Unchecked)
+        h.addChild(x)
+        combo = None
+        if len(p.choix) > 1:
+            combo = QComboBox()
+            for c in p.choix:
+                combo.addItem(self.libelle(p, c), c)
+            combo.currentIndexChanged.connect(lambda _, p=p, x=x, k=combo: self.decrire(p, x, k.currentData()))
+            self.arbre.setItemWidget(x, 2, combo)
+        else:
+            x.setText(2, self.libelle(p, p.choix[0]))
+        self.lignes.append((p, x, combo))
+        self.decrire(p, x, p.choix[0])
+
+    @staticmethod
+    def decrire(p, x, cle):
+        f, l = p.fichier, []
+        if f.ext in dates.ECRIVABLES and (cle != 'prise' or 'SECONDAIRE' in f.anomalies):
+            l.append('date dans la photo' if not f.video else 'date dans la vidéo')
+        if p.renomme(cle):
+            l.append(f'nom : {p.nouveau_nom(cle)}')
+        l.append('date du fichier')
+        t = ', '.join(l)
+        x.setText(3, t[0].upper() + t[1:])
+        x.setToolTip(3, x.text(3))
+
+    def retenues(self):
+        return [(p, k.currentData() if k else p.choix[0]) for p, x, k in self.lignes if x.checkState(0) == Qt.Checked]
+
+    def compter(self, *_):
+        n = len(self.retenues())
+        self.info.setText(f'{n} fichier(s) à corriger sur {len(self.lignes)} proposition(s). L’image elle-même ne '
+                          'change jamais.')
+        self.go.setEnabled(n > 0)
+        self.go.setText(f'Corriger {n} fichier(s)')
+
+    def lancer(self):
+        l, g = self.retenues(), self.garder.isChecked()
+        place = sum(p.fichier.taille for p, c in l
+                    if p.fichier.ext in dates.ECRIVABLES and (c != 'prise' or 'SECONDAIRE' in p.fichier.anomalies))
+        if g and place > dates.place_libre() * 0.95:
+            QMessageBox.warning(self, 'Place insuffisante', 'Il n’y a pas assez de place dans votre dossier personnel '
+                                f'pour garder les originaux ({doublons.taille(place)}). Cochez moins de fichiers.')
+            return
+        t = f'{len(l)} fichier(s) vont être corrigés.\n\n'
+        t += ('Vous pourrez tout annuler avec Ctrl+Z.' if g or not place else
+              'ATTENTION : sans copie des originaux, les dates internes ne pourront pas être rétablies.')
+        if not self.confirmer(self, 'Corrections proposées', t, 'Corriger'):
+            return
+        r, e = executer(self, 'Correction des dates', lambda p, s: propositions.appliquer(l, g, p, s))
+        a, b, c, self.erreurs = r or (0, 0, 0, [e])
+        self.resume = (f'{a} date(s) interne(s) écrite(s), {b} date(s) de fichier remise(s), '
+                       f'{c} fichier(s) renommé(s).')
         self.accept()
 
 

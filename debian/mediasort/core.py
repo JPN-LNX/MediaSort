@@ -130,6 +130,26 @@ def date_du_nom(nom):
     return date_dans_texte(tige)[0]
 
 
+def remplacer_date(nom, d):
+    """Remplace la date (et l'heure, si elle y est) d'un nom de fichier, sans toucher au reste."""
+    tige, ext = os.path.splitext(nom)
+    masque = RE_CONFLIT.sub(lambda m: '#' * len(m[0]), tige)
+    _, place = date_dans_texte(masque)
+    if not place:
+        return ''
+    a, b = place
+    t = tige[a:b]
+    if RE_NUM.fullmatch(t):
+        chiffres = iter(d.strftime('%Y%m%d%H%M%S'))
+        neuf = re.sub(r'\d', lambda _: next(chiffres), t)
+    elif RE_JMA.fullmatch(t):
+        valeurs = iter((f'{d.day:02}', f'{d.month:02}', f'{d.year}'))
+        neuf = re.sub(r'\d+', lambda _: next(valeurs), t)
+    else:
+        neuf = d.strftime('%Y-%m-%d')
+    return tige[:a] + neuf + tige[b:] + ext
+
+
 RE_COPIE = re.compile(r'sauvegarde|backup|archive|copie', re.I)
 
 
@@ -598,13 +618,30 @@ def deplacer(src, dst):
         os.remove(src)
 
 
-def appliquer(fichiers):
+class _Emprunt:
+    """Écrit dans un journal déjà ouvert, que son propriétaire fermera."""
+
+    def __init__(self, journal):
+        self.j = journal
+
+    def __enter__(self):
+        return self.j
+
+    def __exit__(self, *_):
+        pass
+
+
+def ouvrir_journal(titre, journal=None):
+    return _Emprunt(journal) if journal else Journal(titre)
+
+
+def appliquer(fichiers, journal=None):
     """Renomme les fichiers cochés. Renvoie (nombre réussi, erreurs, journal)."""
     lot = [f for f in fichiers if f.coche and f.nouveau]
     if not lot:
         return 0, [], None
     ok, erreurs = 0, []
-    with Journal(f'Renommage de {len(lot)} fichier(s)') as j:
+    with ouvrir_journal(f'Renommage de {len(lot)} fichier(s)', journal) as j:
         def bouger(a, b):
             j.noter(de=a, vers=b)
             renommer_sans_ecraser(a, b)
