@@ -15,7 +15,7 @@ from PyQt5.QtWidgets import (QAbstractItemView, QAction, QApplication, QCheckBox
 from . import core, doublons, outils, propositions
 from .accueil import Accueil
 
-VERSION = '2.3'
+VERSION = '2.3.1'
 COLS = ['', 'Nom actuel', 'Prise de vue', 'Date du nom', 'Modification', 'Création', 'Problème de date', 'Nouveau nom',
         'Date retenue', 'Dossier', 'Lieu', 'Correction proposée']
 C_COCHE, C_NOM, C_PRISE, C_DNOM, C_MODIF, C_CREA, C_ANO, C_NOUV, C_RET, C_DOS, C_LIEU, C_PROP = range(12)
@@ -435,6 +435,9 @@ class Fenetre(QMainWindow):
         self.b_date = QPushButton('Indiquer la vraie date…')
         self.b_date.setToolTip('Pour les lignes sélectionnées dont la date retenue est fausse ou absente')
         self.b_date.clicked.connect(self.corriger_date)
+        self.b_nom = QPushButton('Prendre la date du nom…')
+        self.b_nom.setToolTip('Inscrit dans les photos sélectionnées la date écrite dans leur nom de fichier')
+        self.b_nom.clicked.connect(self.date_du_nom)
         self.b_renommer = QPushButton('Renommer')
         self.b_renommer.setObjectName('principal')
         self.b_renommer.clicked.connect(self.renommer)
@@ -449,22 +452,25 @@ class Fenetre(QMainWindow):
         self.b_prop.setObjectName('principal')
         self.b_prop.setToolTip('Dates tirées du nom, conflits entre le nom et la prise de vue…')
         self.b_prop.clicked.connect(self.corrections)
-        l1, l2 = QHBoxLayout(), QHBoxLayout()
+        l1, l2, l3 = QHBoxLayout(), QHBoxLayout(), QHBoxLayout()
         l1.setContentsMargins(0, 0, 0, 0)
         l1.addWidget(QLabel('Modèle de nom :'))
         l1.addWidget(self.motif, 1)
         l1.addWidget(self.repli)
         self.boite_modele = QWidget()
         self.boite_modele.setLayout(l1)
-        for w in (self.b_cocher, b_deco, self.b_modele, self.b_selection, self.b_date):
+        for w in (self.b_cocher, b_deco, self.b_modele, self.b_selection, self.b_date, self.b_nom):
             l2.addWidget(w)
         l2.addStretch(1)
-        l2.addWidget(self.b_ecrire)
-        l2.addWidget(self.b_prop)
-        l2.addWidget(self.b_renommer)
+        # deux rangées : la fenêtre doit tenir sur l'écran d'un petit portable
+        l3.addStretch(1)
+        l3.addWidget(self.b_ecrire)
+        l3.addWidget(self.b_prop)
+        l3.addWidget(self.b_renommer)
         self.par_mode = {self.b_cocher: ('renommer', 'parcourir'), b_deco: ('renommer', 'parcourir'),
                          self.b_modele: ('renommer',), self.b_selection: ('dates',),
-                         self.b_date: ('dates', 'parcourir'), self.b_ecrire: ('dates', 'parcourir'), self.b_prop: ('dates',),
+                         self.b_date: ('dates', 'parcourir'), self.b_ecrire: ('dates', 'parcourir'),
+                         self.b_nom: ('dates', 'parcourir'), self.b_prop: ('dates',),
                          self.b_renommer: ('renommer', 'parcourir'), self.arbre: ('parcourir',)}
 
         # aperçu
@@ -486,6 +492,9 @@ class Fenetre(QMainWindow):
         lc.addWidget(self.table, 1)
         lc.addWidget(self.boite_modele)
         lc.addLayout(l2)
+        lc.addLayout(l3)
+        for w, modes in self.par_mode.items():
+            w.setVisible('dates' in modes)
         sp = QSplitter()
         for w in (self.arbre, centre, droite):
             sp.addWidget(w)
@@ -885,6 +894,7 @@ class Fenetre(QMainWindow):
         m.addAction('Cocher la sélection', lambda: self.cocher_selection(True))
         m.addAction('Décocher la sélection', lambda: self.cocher_selection(False))
         m.addAction('Indiquer la vraie date…', self.corriger_date)
+        m.addAction('Prendre la date du nom…', self.date_du_nom)
         m.addAction('Inscrire les dates dans les fichiers…', self.ecrire_dates)
         m.addAction('Oublier les corrections manuelles', self.oublier)
         m.addSeparator()
@@ -896,6 +906,26 @@ class Fenetre(QMainWindow):
         for f in self.selection():
             f.coche = v and bool(f.nouveau)
         self.modele.rafraichir()
+
+    def date_du_nom(self):
+        if not self.pret():
+            return
+        titre, l = 'Prendre la date du nom', [f for f in self.selection() if f.media]
+        if not l:
+            QMessageBox.information(self, titre,
+                                    'Sélectionnez d’abord une ou plusieurs photos ou vidéos dans la liste.\n\n'
+                                    'Pour en choisir plusieurs, cliquez en maintenant la touche Ctrl ou Maj.')
+            return
+        props, deja, sans = propositions.depuis_nom(l)
+        if props:
+            self.montrer_corrections(props)
+            return
+        t = []
+        if deja:
+            t.append(f'{deja} fichier(s) ont déjà la date de leur nom.')
+        if sans:
+            t.append(f'{sans} fichier(s) n’ont pas de date reconnue dans leur nom : utilisez « Indiquer la vraie date… ».')
+        QMessageBox.information(self, titre, '\n\n'.join(t))
 
     def corriger_date(self):
         l = [f for f in self.selection() if f.media]
@@ -1027,6 +1057,9 @@ class Fenetre(QMainWindow):
             QMessageBox.information(self, 'Corrections proposées', 'Aucune correction à proposer dans ce dossier.\n\n'
                                     'Si une date reste fausse, sélectionnez la photo et indiquez sa vraie date.')
             return
+        self.montrer_corrections(l)
+
+    def montrer_corrections(self, l):
         d = outils.Corrections(l, confirmer, self)
         if d.exec_():
             self.dernier_bilan = None

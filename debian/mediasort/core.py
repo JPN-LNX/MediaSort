@@ -130,6 +130,40 @@ def date_du_nom(nom):
     return date_dans_texte(tige)[0]
 
 
+# formes moins sûres : jamais utilisées pour contredire une prise de vue
+RE_MS = re.compile(r'(?<!\d)(1\d{12})(?!\d)')
+RE_COURT = re.compile(r'(?<!\d)(\d\d)(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])[-_]([01]\d|2[0-3])([0-5]\d)([0-5]\d)(?!\d)')
+RE_JMA8 = re.compile(r'(?<!\d)(0[1-9]|[12]\d|3[01])(0[1-9]|1[0-2])((?:19|20)\d\d)(?!\d)')
+RE_AMJ1 = re.compile(r'(?<!\d)((?:19|20)\d\d)([-_.])(\d{1,2})\2(\d{1,2})(?!\d)')
+_ABR = {'janv': 1, 'january': 1, 'jan': 1, 'fevr': 2, 'fev': 2, 'february': 2, 'feb': 2, 'march': 3, 'mar': 3, 'avr': 4,
+        'april': 4, 'apr': 4, 'may': 5, 'june': 6, 'jun': 6, 'juil': 7, 'july': 7, 'jul': 7, 'august': 8, 'aug': 8,
+        'september': 9, 'sept': 9, 'sep': 9, 'october': 10, 'oct': 10, 'november': 11, 'nov': 11, 'december': 12,
+        'dec': 12, **MOIS}
+_A = '|'.join(sorted(_ABR, key=len, reverse=True))
+RE_JMOISA = re.compile(r'(?<!\d)(\d{1,2})(?:er)?[ _.\-]*(' + _A + r')[ _.\-]+((?:19|20)\d\d)(?!\d)', re.I)
+RE_MOISJA = re.compile(r'(?<![a-z])(' + _A + r')[ _.\-]+(\d{1,2})[ _.,\-]+((?:19|20)\d\d)(?!\d)', re.I)
+
+
+def date_large(nom):
+    """Date du nom, y compris sous des formes ambiguës ou abrégées."""
+    r = date_du_nom(nom)
+    if r and r.p in ('seconde', 'jour'):
+        return r
+    t = sans_accent(RE_CONFLIT.sub('', os.path.splitext(nom)[0]))
+    essais = [(RE_COURT, lambda m: _moment(2000 + int(m[1]), *m.groups()[1:])),
+              (RE_JMA8, lambda m: _moment(m[3], m[2], m[1])),
+              (RE_AMJ1, lambda m: _moment(m[1], m[3], m[4])),
+              (RE_JMOISA, lambda m: _moment(m[3], _ABR[m[2].lower()], m[1])),
+              (RE_MOISJA, lambda m: _moment(m[3], _ABR[m[1].lower()], m[2])),
+              (RE_MS, lambda m: Moment(dt.datetime.fromtimestamp(int(m[1]) // 1000)))]
+    for motif, lire_ in essais:
+        for m in motif.finditer(t):
+            x = lire_(m)
+            if x and dt.datetime(1990, 1, 1) <= x.d <= dt.datetime.now() + dt.timedelta(days=1):
+                return x
+    return r
+
+
 def remplacer_date(nom, d):
     """Remplace la date (et l'heure, si elle y est) d'un nom de fichier, sans toucher au reste."""
     tige, ext = os.path.splitext(nom)
@@ -351,6 +385,8 @@ def evaluer(f, utiliser_modif=False):
     f.du_nom, f.du_dossier = date_du_nom(f.nom), date_du_dossier(f.chemin, f.racine)
     a, f.estimee = {}, None
     f.anomalies = a
+    if f.media and f.prise is None:
+        f.du_nom = date_large(f.nom)
     p, demain = f.prise, dt.datetime.now() + JOUR
     fiable = p is not None
     nom_ok = False

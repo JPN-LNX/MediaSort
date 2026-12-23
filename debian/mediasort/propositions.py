@@ -6,8 +6,9 @@ from . import core, dates
 PRISE, NOM, VOISINES = 'prise', 'nom', 'voisines'
 UN_AN = 365 * core.JOUR
 # groupes de l'aperçu, dans l'ordre
-SANS, CONFLIT, FAUSSE, DOUTE, SECONDE, FICHIER, COPIE = range(7)
+SANS, CONFLIT, FAUSSE, DOUTE, SECONDE, FICHIER, COPIE, CHOISIE = range(8)
 TITRES = {
+    CHOISIE: 'Utiliser la date du nom',
     SANS: 'Aucune date dans la photo : utiliser celle du nom',
     CONFLIT: 'Le nom contredit la prise de vue : corriger d’après la prise de vue',
     FAUSSE: 'La prise de vue semble fausse : utiliser une autre date',
@@ -27,7 +28,11 @@ class Proposition:
 
     def moment(self, cle):
         f = self.fichier
-        return {PRISE: core.Moment(f.prise) if f.prise else None, NOM: f.du_nom, VOISINES: f.estimee}[cle]
+        if cle == NOM:
+            m = f.du_nom if self.groupe != CHOISIE else core.date_large(f.nom)
+            # mois ou année seuls, à la demande de l'utilisateur : premier jour
+            return core.Moment(m.d, 'jour') if m.p in ('mois', 'annee') else m
+        return core.Moment(f.prise) if cle == PRISE else f.estimee
 
     def renomme(self, cle):
         """Le nom n'est corrigé que s'il contredit la prise de vue que l'on garde."""
@@ -80,6 +85,22 @@ def proposer(f):
     if 'COPIE' in a:
         return Proposition(f, COPIE, [PRISE], False)
     return None
+
+
+def depuis_nom(fichiers):
+    """Date du nom demandée par l'utilisateur. Renvoie (propositions, déjà à cette date, sans date dans le nom)."""
+    l, deja, sans = [], 0, 0
+    for f in fichiers:
+        m = core.date_large(f.nom)
+        if not m:
+            sans += 1
+        elif f.prise and not m.ecart(f.prise) and 'SECONDAIRE' not in f.anomalies:
+            deja += 1
+        elif f.prise and not m.ecart(f.prise):
+            l.append(Proposition(f, CHOISIE, [PRISE]))      # même date : seule la seconde date est à réparer
+        else:
+            l.append(Proposition(f, CHOISIE, [NOM]))
+    return l, deja, sans
 
 
 def appliquer(retenues, garder=True, progression=None, stop=None):

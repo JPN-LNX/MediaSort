@@ -251,6 +251,8 @@ class Corrections(QDialog):
     def libelle(p, cle):
         m = p.moment(cle)
         t = m.texte() + (' (heure inconnue : midi)' if m.p == 'jour' else '')
+        if cle == 'nom' and core.date_large(p.fichier.nom).p in ('mois', 'annee'):
+            t = m.texte() + ' (jour inconnu : le 1er)'
         return {'prise': 'Prise de vue', 'nom': 'Nom', 'voisines': 'Photos voisines'}[cle] + ' : ' + t
 
     def ajouter(self, h, p):
