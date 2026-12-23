@@ -23,6 +23,11 @@ def date_a_ecrire(f):
     return d.replace(hour=12, minute=0, second=0) if r.p == 'jour' else d
 
 
+def interne_a_changer(f, d):
+    """Vrai si la date interne est à écrire, ou si une seconde date interne la contredit."""
+    return d != f.prise or 'SECONDAIRE' in f.anomalies
+
+
 def _args_fichier(liste):
     f = tempfile.NamedTemporaryFile('wb', suffix='.args')
     f.write(b'\n'.join(os.fsencode(x) for x in liste) + b'\n')
@@ -87,7 +92,8 @@ def _ecrire(lot):
 
 
 def place_requise(fichiers):
-    return sum(f.taille for f in fichiers if f.ext in ECRIVABLES and date_a_ecrire(f) and date_a_ecrire(f) != f.prise)
+    return sum(f.taille for f in fichiers
+               if f.ext in ECRIVABLES and date_a_ecrire(f) and interne_a_changer(f, date_a_ecrire(f)))
 
 
 def place_libre():
@@ -115,11 +121,10 @@ def appliquer(fichiers, interne=True, modification=True, garder=True, progressio
             if interne:
                 a_ecrire, originaux = [], {}
                 for k, (f, d) in enumerate(lot):
-                    if d == f.prise and f.ext in ECRIVABLES:
+                    if not interne_a_changer(f, d):
                         continue
                     if f.ext not in ECRIVABLES:
-                        if d != f.prise:
-                            erreurs.append(f"{f.nom} : le format {f.ext[1:].upper()} ne permet pas d'écrire la date")
+                        erreurs.append(f"{f.nom} : le format {f.ext[1:].upper()} ne permet pas d'écrire la date")
                         continue
                     try:
                         o = ''

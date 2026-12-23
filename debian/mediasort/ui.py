@@ -15,7 +15,7 @@ from PyQt5.QtWidgets import (QAbstractItemView, QAction, QApplication, QCheckBox
 from . import core, doublons, outils
 from .accueil import Accueil
 
-VERSION = '2.2.2'
+VERSION = '2.2.3'
 COLS = ['', 'Nom actuel', 'Prise de vue', 'Date du nom', 'Modification', 'Création', 'Problème de date', 'Nouveau nom',
         'Date retenue', 'Dossier', 'Lieu']
 C_COCHE, C_NOM, C_PRISE, C_DNOM, C_MODIF, C_CREA, C_ANO, C_NOUV, C_RET, C_DOS, C_LIEU = range(11)
@@ -236,6 +236,12 @@ class DialogueDate(QDialog):
         if x.estimee and not x.retenue:
             t.setText(t.text() + f"<br>Suggestion d’après les photos voisines : <b>{x.estimee.texte()}</b>.")
         t.setWordWrap(True)
+        self.modif = QCheckBox('Ou prendre la date de modification de chaque fichier')
+        self.modif.setToolTip('Moins sûr : c’est parfois la date de réception ou de copie')
+        self.modif.toggled.connect(self.edit.setDisabled)
+        self.modif.toggled.connect(self.jour.setDisabled)
+        self.modif.toggled.connect(lambda v: self.decaler.setEnabled(
+            not v and not self.jour.isChecked() and all(f.prise for f in self.f)))
         b = QDialogButtonBox(QDialogButtonBox.Cancel)
         b.addButton('Utiliser cette date', QDialogButtonBox.AcceptRole)
         b.button(QDialogButtonBox.Cancel).setText('Annuler')
@@ -246,9 +252,14 @@ class DialogueDate(QDialog):
         l.addRow('Vraie date :', self.edit)
         l.addRow(self.decaler)
         l.addRow(self.jour)
+        l.addRow(self.modif)
         l.addRow(b)
 
     def appliquer(self):
+        if self.modif.isChecked():
+            for f in self.f:
+                f.manuelle = core.Moment(f.modif)
+            return
         d = self.edit.dateTime().toPyDateTime().replace(microsecond=0)
         ecart = self.decaler.isChecked() and self.decaler.isEnabled()
         for f in self.f:

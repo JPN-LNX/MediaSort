@@ -130,7 +130,7 @@ class EcrireDates(QDialog):
         for c in (self.interne, self.modif, self.garder):
             c.setChecked(True)
         self.arbre = arbre(['Fichier', 'Date interne actuelle', 'Date à écrire', 'Provenance', 'Modifié le'],
-                           (270, 150, 150, 130, 150))
+                           (250, 220, 150, 130, 150))
         self.info = texte_simple('')
         l = QVBoxLayout(self)
         l.addWidget(texte_simple('La date écrite est celle de la colonne « Date retenue ». Si elle est fausse, fermez '
@@ -153,7 +153,7 @@ class EcrireDates(QDialog):
             if not d:
                 exclus += f.media
                 continue
-            change = self.interne.isChecked() and d != f.prise
+            change = self.interne.isChecked() and dates.interne_a_changer(f, d)
             impossible = change and f.ext not in dates.ECRIVABLES
             change = change and not impossible
             if not (change or self.modif.isChecked() and f.modif != d):
@@ -162,7 +162,10 @@ class EcrireDates(QDialog):
             formats += impossible
             midi += f.retenue.p == 'jour'
             self.lot.append(f)
-            x = QTreeWidgetItem([f.nom, f'{f.prise:%d/%m/%Y %H:%M:%S}' if f.prise else 'absente',
+            actuelle = f'{f.prise:%d/%m/%Y %H:%M:%S}' if f.prise else 'absente'
+            if d == f.prise and 'SECONDAIRE' in f.anomalies:
+                actuelle += f' et {f.secondaire:%d/%m/%Y}'
+            x = QTreeWidgetItem([f.nom, actuelle,
                                  f'{d:%d/%m/%Y %H:%M:%S}', f.source, f'{f.modif:%d/%m/%Y %H:%M:%S}'])
             if change:
                 x.setBackground(2, QBrush(VERT))
