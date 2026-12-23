@@ -1,0 +1,12 @@
+Package: chronotri
+Version: 1.0
+Architecture: all
+Maintainer: ChronoTri <chronotri@localhost>
+Section: graphics
+Priority: optional
+Depends: python3 (>= 3.9), python3-pyqt5, libimage-exiftool-perl, coreutils
+Recommends: qt5-image-formats-plugins
+Description: Vérifie les dates des photos et vidéos et les renomme
+ Compare la date de prise de vue, la date du nom, celle du dossier et celles
+ du système de fichiers, signale les incohérences et renomme en masse avec
+ aperçu et annulation.
