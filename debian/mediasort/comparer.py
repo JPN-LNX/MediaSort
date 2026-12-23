@@ -133,14 +133,15 @@ class Comparer(QDialog):
             b.style().polish(b)
 
     def decrire(self, p):
-        l = [os.path.basename(p) + (f'   ★ Proposée : {self.g.raison}' if p == self.g.chemins[0] else '')]
+        l = [os.path.basename(p) + (f'   ★ Proposée : {self.g.raison}' if p == self.g.chemins[0] else '')
+             + ('   Fichier abîmé' if p in self.g.abimes else '')]
         pixels, net = self.g.details.get(p, (0, 0))
-        mieux = max((x[1] for x in self.g.details.values()), default=0)
+        mieux = max((x[1] for q, x in self.g.details.items() if q not in self.g.abimes), default=0)
         try:
             s = os.stat(p)
             l.append(' · '.join(x for x in (
                 f'{pixels / 1e6:.1f} Mpx'.replace('.', ',') if pixels else '', taille(s.st_size),
-                f'netteté {100 * net / mieux:.0f} %' if mieux else '',
+                f'netteté {100 * net / mieux:.0f} %' if mieux and p not in self.g.abimes else '',
                 f'modifiée le {core.dt.datetime.fromtimestamp(s.st_mtime):%d/%m/%Y}') if x))
         except OSError:
             l.append('introuvable')

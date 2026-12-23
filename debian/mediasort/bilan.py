@@ -23,7 +23,7 @@ class Resultat:
         for x in self.groupes:
             l = [p for p in x.chemins if os.path.exists(p)]
             if len(l) > 1:
-                g.append(doublons.Groupe(x.genre, l, x.raison if l[0] == x.chemins[0] else '', x.details))
+                g.append(doublons.Groupe(x.genre, l, x.raison if l[0] == x.chemins[0] else '', x.details, x.abimes))
         a, c = [r for r in self.abimes if os.path.exists(r[0])], dict(self.compte)
         for etat in (abimes.ABIME, abimes.DOUTE):
             c[etat] = sum(r[1] == etat for r in a)

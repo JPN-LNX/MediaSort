@@ -41,6 +41,38 @@ def _jpeg_termine(p):
     return False
 
 
+def _zone_vide(t):
+    """Un secteur effacé (rempli de zéros) au milieu d'un JPEG peut se décoder sans aucune erreur.
+
+    Dans un JPEG ordinaire, chaque bloc de luminance se termine par un code « fin de bloc ». Si ce code
+    contient un bit à 1, une longue suite de zéros ne peut pas venir de l'appareil.
+    """
+    i, tables = 2, {}
+    while i + 4 <= len(t) and t[i] == 0xFF:
+        m = t[i + 1]
+        if m == 0xFF:
+            i += 1
+            continue
+        a, i = i + 4, i + 2 + int.from_bytes(t[i + 2:i + 4], 'big')
+        if m in (0xC2, 0xC6, 0xC9, 0xCA):       # progressif ou arithmétique : règle non valable
+            return False
+        if m == 0xC4:
+            while a + 17 <= i:
+                code, k, fin = 0, a + 17, 0
+                for n in t[a + 1:a + 17]:
+                    code <<= 1
+                    for _ in range(n):
+                        if t[k] == 0:
+                            fin = code
+                        code += 1
+                        k += 1
+                tables[t[a]] = fin
+                a = k
+        elif m == 0xDA:
+            return tables.get(0x10 | t[a + 2] & 15, 0) != 0 and t.find(bytes(128), i, t.rfind(b'\xff\xd9')) >= 0
+    return False
+
+
 def _programme(nom):
     """Debian range parfois les outils de LibRaw hors du chemin habituel."""
     return shutil.which(nom) or shutil.which(nom, path='/usr/lib/libraw')
@@ -48,6 +80,12 @@ def _programme(nom):
 
 def _jpeg_brouille(p):
     """Décode tout le JPEG et écoute les avertissements de la bibliothèque."""
+    with open(p, 'rb') as f:
+        try:
+            if _zone_vide(f.read()):
+                return ABIME, BROUILLEE
+        except IndexError:
+            pass                        # tables inhabituelles : le décodeur tranchera
     prog = _programme('djpeg')
     if not prog:
         return OK, ''

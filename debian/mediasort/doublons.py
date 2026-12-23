@@ -14,7 +14,7 @@ from PyQt5.QtGui import QBrush, QColor, QDesktopServices, QImage, QImageReader
 from PyQt5.QtWidgets import (QCheckBox, QComboBox, QDialog, QHBoxLayout, QLabel, QMessageBox, QProgressBar, QPushButton,
                              QSplitter, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
-from . import core
+from . import abimes, core
 
 try:
     from PIL import Image, ImageFilter, ImageStat
@@ -47,6 +47,7 @@ class Groupe:
     chemins: list   # le premier est celui qu'il est proposé de garder
     raison: str = ''
     details: dict = field(default_factory=dict)     # chemin -> (pixels, netteté)
+    abimes: set = field(default_factory=set)        # photos à ne jamais proposer
 
 
 def _empreinte(p, partiel, stop=None):
@@ -163,18 +164,25 @@ def proposer(chemins, pixels=None):
     for p in chemins:
         t = QImageReader(p).size()
         d[p] = (pixels or {}).get(p) or (t.width() * t.height() if t.isValid() else 0), nettete(p)
-    grandes = [p for p in chemins if d[p][0] >= 0.9 * max(x[0] for x in d.values())]
+    # le brouillage crée de faux contours : une photo abîmée paraîtrait la plus nette
+    abimees = {p for p in chemins if abimes.verifier(p)[0] in (abimes.ABIME, abimes.DOUTE)}
+    saines = [p for p in chemins if p not in abimees] or chemins
+    grandes = [p for p in saines if d[p][0] >= 0.9 * max(d[x][0] for x in saines)]
     nette = max(d[p][1] for p in grandes)
     finales = [p for p in grandes if d[p][1] >= 0.9 * nette]
     choix = max(finales, key=lambda p: (os.path.getsize(p) if os.path.exists(p) else 0, p))
-    if len(grandes) < len(chemins) and len(grandes) == 1:
+    if len(abimees) == len(chemins):
+        raison = 'mais toutes sont abîmées'
+    elif len(saines) == 1:
+        raison = 'la seule en bon état'
+    elif len(grandes) < len(saines) and len(grandes) == 1:
         raison = 'la plus grande'
     elif len(finales) < len(grandes):
         raison = 'la plus nette' if len(finales) == 1 else 'nette et peu compressée'
     else:
         raison = 'la moins compressée'
-    reste = sorted((p for p in chemins if p != choix), key=lambda p: (-d[p][0], -d[p][1], p))
-    return Groupe('semblables', [choix] + reste, raison, d)
+    reste = sorted((p for p in chemins if p != choix), key=lambda p: (p in abimees, -d[p][0], -d[p][1], p))
+    return Groupe('semblables', [choix] + reste, raison, d, abimees)
 
 
 def semblables(chemins, deja=(), progression=None, stop=None):
@@ -460,7 +468,8 @@ class Doublons(QDialog):
                     continue
                 d = QImageReader(p).size() if os.path.splitext(p)[1].lower() in core.PHOTOS else QSize()
                 rel = os.path.relpath(os.path.dirname(p), self.racine)
-                x = QTreeWidgetItem([os.path.basename(p) + ('' if i else f'   (proposée : {g.raison})' if g.raison else '   (proposé à garder)'),
+                x = QTreeWidgetItem([os.path.basename(p) + ('' if i else f'   (proposée : {g.raison})' if g.raison else '   (proposé à garder)')
+                                     + ('   Fichier abîmé' if p in g.abimes else ''),
                                      '' if rel == '.' else rel, type_de(p), taille(s.st_size),
                                      f'{d.width()} × {d.height()}' if d.isValid() else '',
                                      core.dt.datetime.fromtimestamp(s.st_mtime).strftime('%d/%m/%Y %H:%M')])
