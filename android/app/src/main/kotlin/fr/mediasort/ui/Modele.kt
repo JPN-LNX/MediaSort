@@ -1,0 +1,381 @@
+package fr.mediasort.ui
+
+import android.Manifest
+import android.app.Application
+import android.content.Context
+import android.content.pm.PackageManager
+import android.media.MediaScannerConnection
+import android.os.Build
+import android.os.Environment
+import android.os.storage.StorageManager
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import fr.mediasort.moteur.*
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.IOException
+
+sealed interface Ecran {
+    data object Accueil : Ecran
+    data object Bilan : Ecran
+    data object Dates : Ecran
+    data object Noms : Ecran
+    data object Ranger : Ecran
+    data object Doublons : Ecran
+    data object Carte : Ecran
+    data object Sauvegarde : Ecran
+    data object Abimes : Ecran
+    data object Tous : Ecran
+    data object Corbeille : Ecran
+    data object Aide : Ecran
+    class Detail(val f: Fichier) : Ecran
+    /** Photos comparées deux par deux : la photo [tenue] contre la suivante. */
+    class Comparer(val g: Groupe) : Ecran {
+        val photos = listOf(g.proposee ?: g.chemins[0]).let { it + (g.chemins - it.toSet()) }
+        var tenue by mutableStateOf(photos[0])
+        var rang by mutableIntStateOf(1)
+    }
+    class ChoixDossier(val titre: String, val depart: File?, val choisi: (File) -> Unit) : Ecran
+}
+
+class Tache(val titre: String) {
+    var texte by mutableStateOf("Un instant…")
+    var n by mutableIntStateOf(0)
+    var total by mutableIntStateOf(0)
+    var arret by mutableStateOf(false)
+}
+
+/** Compte rendu affiché après une action. */
+class Message(
+    val titre: String, val texte: String = "", val erreurs: List<String> = emptyList(), val annulable: Boolean = false,
+    val bouton: String = "", val action: () -> Unit = {}
+)
+
+class Modele(app: Application) : AndroidViewModel(app) {
+    private val ctx: Context get() = getApplication()
+    private val reglages = app.getSharedPreferences("mediasort", 0)
+
+    var accesFichiers by mutableStateOf(false)
+    var accesLieux by mutableStateOf(false)
+    val pile = mutableStateListOf<Ecran>(Ecran.Accueil)
+    var volumes by mutableStateOf<List<Pair<File, String>>>(emptyList())
+    var racine by mutableStateOf(Environment.getExternalStorageDirectory())
+        private set
+    var tache by mutableStateOf<Tache?>(null)
+    var message by mutableStateOf<Message?>(null)
+    var derniere by mutableStateOf<Pair<String, String>?>(null)
+    var jetes by mutableIntStateOf(0)
+
+    /** Augmente à chaque changement des fichiers lus : les listes se recalculent. */
+    var version by mutableIntStateOf(0)
+    var fichiers by mutableStateOf<List<Fichier>?>(null)
+    var partiel by mutableStateOf(false)
+    var controlePartiel by mutableStateOf(false)
+    private var arrete = false
+    private var avecTout = false
+    var utiliserModif by mutableStateOf(false)
+
+    // résultats gardés quand on ouvre une photo puis qu'on revient
+    var doublons by mutableStateOf<List<Groupe>?>(null)
+    var aJeter by mutableStateOf<Set<File>>(emptySet())
+    var controles by mutableStateOf<List<Controle>?>(null)
+    var bilan by mutableStateOf<Bilan?>(null)
+    var bilanRacine: File? = null
+
+    init {
+        Geo.ouvrir = { ctx.assets.open(it) }
+        reprendre()
+        reglages.getString("dossier", null)?.let { File(it) }?.takeIf { it.isDirectory }?.let { racine = it }
+    }
+
+    /** À chaque retour dans l'application : autorisations, cartes mémoire, dernière action. */
+    fun reprendre() {
+        fun a(p: String) = ctx.checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
+        accesFichiers = if (Build.VERSION.SDK_INT >= 30) Environment.isExternalStorageManager()
+        else a(Manifest.permission.WRITE_EXTERNAL_STORAGE) && a(Manifest.permission.READ_EXTERNAL_STORAGE)
+        accesLieux = Build.VERSION.SDK_INT < 29 || a(Manifest.permission.ACCESS_MEDIA_LOCATION)
+        val interne = Environment.getExternalStorageDirectory()
+        val v = arrayListOf(interne to "Mémoire du téléphone")
+        if (Build.VERSION.SDK_INT >= 30) {
+            for (x in ctx.getSystemService(StorageManager::class.java).storageVolumes) {
+                val d = x.directory ?: continue
+                if (d != interne) v += d to (x.getDescription(ctx) ?: "Carte mémoire")
+            }
+        } else for (d in ctx.getExternalFilesDirs(null).filterNotNull()) {
+            val r = File(d.path.substringBefore("/Android/data"))
+            if (r != interne) v += r to "Carte mémoire"
+        }
+        volumes = v
+        Lieux.volumes = v.map { it.first }
+        Lieux.base = File(interne, ".MediaSort")
+        if (accesFichiers) viewModelScope.launch { rafraichir() }
+    }
+
+    private suspend fun rafraichir() {
+        val (d, n) = withContext(Dispatchers.IO) { dernierJournal()?.let(::titreJournal) to Corbeille.contenu().size }
+        derniere = d
+        jetes = n
+    }
+
+    // ------------------------------------------------ navigation
+
+    fun aller(e: Ecran) { pile += e }
+
+    fun retour() {
+        if (pile.size > 1) pile.removeAt(pile.lastIndex)
+        if (pile.size == 1) { doublons = null; aJeter = emptySet(); controles = null; bilan = null }
+    }
+
+    fun accueil() { while (pile.size > 1) retour() }
+
+    fun choisirRacine(d: File) {
+        racine = d
+        fichiers = null
+        reglages.edit().putString("dossier", d.path).apply()
+    }
+
+    fun nomDossier(d: File): String {
+        if (d == volumes.firstOrNull()?.first) return "Tout le téléphone"
+        volumes.find { it.first == d }?.let { return it.second }
+        val v = Lieux.volumeDe(d)
+        val r = d.path.removePrefix(v.path).trimStart('/')
+        return if (r == "DCIM") "Appareil photo" else r.replace("/", " / ")
+    }
+
+    // ------------------------------------------------ travail en arrière-plan
+
+    fun <T> lancer(titre: String, travail: suspend CoroutineScope.(Progression, Stop) -> T, fin: (T) -> Unit) {
+        if (tache != null) return
+        val t = Tache(titre)
+        tache = t
+        var dernier = 0L
+        val p: Progression = { x, n, total ->
+            val m = System.currentTimeMillis()
+            if (m - dernier > 80 || n == total) { dernier = m; t.texte = x; t.n = n; t.total = total }
+        }
+        viewModelScope.launch {
+            try {
+                val r = withContext(Dispatchers.IO) { travail(p) { t.arret } }
+                rafraichir()
+                tache = null
+                arrete = t.arret
+                fin(r)
+            } catch (e: IOException) {
+                tache = null
+                message = Message("Impossible de terminer", e.raison().replaceFirstChar { it.uppercase() })
+            } catch (_: OutOfMemoryError) {
+                tache = null
+                message = Message("Pas assez de mémoire", "Choisissez un dossier plus petit.")
+            }
+        }
+    }
+
+    /** Lit le dossier si ce n'est pas déjà fait. */
+    fun charger(tout: Boolean, force: Boolean = false) {
+        if (!force && fichiers != null && avecTout == tout) return
+        fichiers = null
+        val r = racine
+        lancer("Lecture de vos fichiers", { p, s ->
+            analyser(r, tout, p, s).also { l -> if (utiliserModif) l.forEach { evaluer(it, true) } }
+        }) { l ->
+            avecTout = tout
+            partiel = arrete
+            fichiers = l
+            version++
+        }
+    }
+
+    fun reevaluer(l: List<Fichier>) { l.forEach { evaluer(it, utiliserModif) }; version++ }
+
+    private fun signaler(l: Collection<File>) {
+        if (l.isNotEmpty()) MediaScannerConnection.scanFile(ctx, l.map { it.path }.toTypedArray(), null, null)
+    }
+
+    // ------------------------------------------------ actions
+
+    fun corriger(l: List<Fichier>, redater: Boolean) {
+        val avant = l.map { it.chemin }
+        lancer("Correction des dates", { p, s -> corrigerDates(l, redater, p, s) }) { r -> corrige(avant, l, r) }
+    }
+
+    private fun corrige(avant: List<File>, l: List<Fichier>, r: Corrections) {
+        signaler((avant + l.map { it.chemin }).distinct())
+        suivre(avant, l)
+        // une copie corrigée n'est plus forcément identique aux autres
+        val x = l.mapTo(HashSet()) { it.chemin }
+        if (r.internes > 0 && doublons?.any { g -> g.identiques && g.chemins.any { it in x } } == true) { doublons = null; aJeter = emptySet() }
+        version++
+        val t = listOfNotNull(
+            if (r.internes > 0) "${nombre(r.internes, "date inscrite", "dates inscrites")} dans vos photos et vidéos." else null,
+            if (r.redates > 0) "${nombre(r.redates, "fichier remis", "fichiers remis")} à la bonne date." else null,
+            if (r.renommes > 0) "Date corrigée dans le nom de ${fichiers(r.renommes)}." else null
+        ).joinToString("\n")
+        val n = r.internes + r.redates + r.renommes
+        message = Message(if (n > 0) "C’est fait" else "Rien n’a changé", t, r.erreurs, n > 0)
+    }
+
+    fun renommerFichiers(l: List<Fichier>) {
+        val avant = l.map { it.chemin }
+        lancer("Changement des noms", { p, s -> renommer(l, p, s) }) { (n, e) ->
+            signaler(avant + l.map { it.chemin })
+            suivre(avant, l)
+            reevaluer(l)
+            message = Message(if (n > 0) "C’est fait" else "Rien n’a changé", nombre(n, "fichier renommé", "fichiers renommés") + ".", e, n > 0)
+        }
+    }
+
+    fun rangerFichiers(plan: List<Etape>, vider: Boolean) {
+        val avant = plan.map { it.fichier.chemin }
+        val r = racine
+        lancer("Rangement", { p, s -> ranger(plan, r, vider, p, s) }) { (n, e) ->
+            signaler(avant + plan.map { it.fichier.chemin })
+            suivre(avant, plan.map { it.fichier })
+            reevaluer(plan.map { it.fichier })
+            message = Message(if (n > 0) "C’est rangé" else "Rien n’a changé", nombre(n, "fichier rangé", "fichiers rangés") + ".", e, n > 0)
+        }
+    }
+
+    fun chercherDoublons(genre: String?, images: Boolean) {
+        val r = racine
+        doublons = null
+        lancer("Recherche des doublons", { p, s ->
+            p("Recherche des fichiers", 0, 0)
+            val l = lister(r, true, s).filter { genre == null || typeDe(it) == genre }
+            val g = identiques(l, p, s)
+            if (images && !s()) g + semblables(l, g, p, s, { verifier(it, DecodeurAndroid).sante.let { x -> x == Sante.ABIME || x == Sante.DOUTE } }, ::signer) else g
+        }) { g ->
+            aJeter = emptySet()
+            doublons = if (arrete) null else g
+        }
+    }
+
+    fun controler() {
+        val r = racine
+        lancer("Contrôle des fichiers", { p, s -> chercherAbimes(r, DecodeurAndroid, p, s) }) { controlePartiel = arrete; controles = it }
+    }
+
+    /** Dates, doublons identiques et fichiers abîmés en une seule fois. */
+    fun faireBilan() {
+        val r = racine
+        fichiers = null
+        doublons = null
+        controles = null
+        lancer("Bilan du dossier", { p, s ->
+            fun etape(n: Int): Progression = { x, i, t -> p("Étape $n sur 3. $x", i, t) }
+            val l = analyser(r, false, etape(1), s)
+            if (utiliserModif) l.forEach { evaluer(it, true) }
+            val g = if (s()) emptyList() else { etape(2)("Recherche des fichiers", 0, 0); identiques(lister(r, true, s), etape(2), s) }
+            val c = if (s()) emptyList() else chercherAbimes(r, DecodeurAndroid, etape(3), s)
+            Triple(l, g, c)
+        }) { (l, g, c) ->
+            if (arrete) { retour(); message = Message("Bilan arrêté", "Rien n’a été modifié."); return@lancer }
+            avecTout = false
+            partiel = false
+            controlePartiel = false
+            fichiers = l
+            aJeter = emptySet()
+            doublons = g
+            controles = c
+            version++
+        }
+    }
+
+    fun ouvrirDetail(f: File) = aller(Ecran.Detail(fichiers?.find { it.chemin == f } ?: lireFichier(f)))
+
+    /** Les fichiers ont changé de nom ou de dossier : les résultats déjà affichés suivent. */
+    private fun suivre(avant: List<File>, l: List<Fichier>) {
+        val t = avant.zip(l.map { it.chemin }).toMap()
+        fun n(f: File) = t[f] ?: f
+        doublons = doublons?.map { g -> Groupe(g.identiques, g.chemins.map(::n), g.infos.mapKeys { n(it.key) }) }
+        aJeter = aJeter.mapTo(HashSet(), ::n)
+        controles = controles?.map { Controle(n(it.fichier), it.sante, it.raison) }
+    }
+
+    fun jeterLesDoublons() {
+        val g = doublons ?: return
+        val l = aJeter
+        lancer("Mise à la corbeille", { p, s -> jeterDoublons(g, l, p, s) }) { (ok, e) ->
+            val x = ok.toSet()
+            doublons = g.onEach { it.chemins = it.chemins - x }.filter { it.chemins.size > 1 }
+            aJeter = l - x
+            finCorbeille(ok, e)
+        }
+    }
+
+    fun jeter(l: List<File>, suite: () -> Unit = {}) =
+        lancer("Mise à la corbeille", { p, s -> Corbeille.jeterTous(l, p, s) }) { (ok, e) ->
+            finCorbeille(ok, e)
+            if (ok.isNotEmpty()) suite()
+        }
+
+    private fun finCorbeille(ok: List<File>, e: List<String>) {
+        signaler(ok)
+        val x = ok.toSet()
+        fichiers = fichiers?.filter { it.chemin !in x }
+        controles = controles?.filter { it.fichier !in x }
+        version++
+        message = Message(
+            if (ok.isEmpty()) "Rien n’a changé" else "${fichiers(ok.size)} à la corbeille",
+            if (ok.isEmpty()) "" else "La place sera libérée quand vous viderez la corbeille.", e, ok.isNotEmpty(),
+            if (ok.isEmpty() || pile.last() == Ecran.Corbeille) "" else "Voir la corbeille"
+        ) { aller(Ecran.Corbeille) }
+    }
+
+    fun annulerDerniere() = lancer("Annulation", { p, _ -> dernierJournal()?.let { annuler(it, p) } }) { r ->
+        if (r == null) return@lancer
+        signaler(r.touches)
+        fichiers = null
+        doublons = null
+        controles = null
+        accueil()
+        message = Message("Action annulée", nombre(r.retablis, "fichier rétabli", "fichiers rétablis") + ".", r.erreurs)
+    }
+
+    fun restaurer(l: List<Corbeille.Element>, fin: () -> Unit) = lancer("Restauration", { p, s ->
+        val ok = ArrayList<File>(); val e = ArrayList<String>()
+        for ((i, x) in l.withIndex()) {
+            if (s()) break
+            try { ok += Corbeille.restaurer(x) } catch (z: IOException) { e += "${x.origine.name} : ${z.raison()}" }
+            p("Restauration", i + 1, l.size)
+        }
+        ok to e
+    }) { (ok, e) ->
+        signaler(ok)
+        fichiers = null
+        message = Message("${fichiers(ok.size)} de retour à sa place".let { if (ok.size > 1) it.replace("sa place", "leur place") else it }, "", e)
+        fin()
+    }
+
+    fun viderCorbeille(l: List<Corbeille.Element>, fin: () -> Unit) = lancer("Suppression", { p, s ->
+        val e = ArrayList<String>()
+        for ((i, x) in l.withIndex()) {
+            if (s()) break
+            try { Corbeille.supprimer(x) } catch (z: IOException) { e += "${x.origine.name} : ${z.raison()}" }
+            p("Suppression", i + 1, l.size)
+        }
+        e
+    }) { e -> message = Message("Corbeille vidée", "", e); fin() }
+
+    fun exporter(nom: String, lignes: List<List<String>>) {
+        lancer("Export", { _, _ ->
+            val d = File(volumes[0].first, "Download").also { it.mkdirs() }
+            var f = File(d, "$nom.csv")
+            var k = 1
+            while (f.exists()) f = File(d, "$nom-${++k}.csv")
+            f.writeText("\uFEFF" + lignes.joinToString("\r\n") { l -> l.joinToString(";") { "\"" + it.replace("\"", "\"\"") + "\"" } })
+            f
+        }) { f ->
+            signaler(listOf(f))
+            message = Message("Liste enregistrée", "Elle est dans vos téléchargements, sous le nom ${f.name}. Un tableur peut l’ouvrir.",
+                bouton = "Partager") { partager(ctx, f) }
+        }
+    }
+}

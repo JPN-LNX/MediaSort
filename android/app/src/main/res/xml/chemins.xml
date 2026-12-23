@@ -1,0 +1,4 @@
+<paths>
+    <external-path name="interne" path="." />
+    <root-path name="memoires" path="storage/" />
+</paths>

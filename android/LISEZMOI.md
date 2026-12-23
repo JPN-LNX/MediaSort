@@ -1,0 +1,13 @@
+# MediaSort pour Android
+
+- `moteur/` : dates, doublons, renommage, rangement, sauvegarde, fichiers abîmés, corbeille, journal d'annulation. Kotlin pur, sans Android.
+- `app/` : l'interface (Jetpack Compose).
+- Clé de signature : volontairement absente de ce dépôt, elle reste dans les fichiers du projet. **À conserver et à ne pas diffuser** : sans elle, une mise à jour ne pourra pas s'installer par-dessus la version existante.
+
+Compiler (JDK 17 ou plus, SDK Android 36, Gradle 8.14) : `gradle :app:assembleRelease`
+
+La clé est cherchée dans `../signature/` (à la racine du dépôt, ignoré par git), ou à l'endroit donné par la variable `MEDIASORT_CLE` (chemin de `cle.properties`).
+
+Tester : `LC_ALL=C.UTF-8 gradle :moteur:test`, avec exiftool, ffmpeg, python3-pil et heif-enc (libheif-examples, libheif-plugin-x265).
+
+À chaque nouvelle version, augmenter `versionCode` et `versionName` dans `app/build.gradle.kts`.

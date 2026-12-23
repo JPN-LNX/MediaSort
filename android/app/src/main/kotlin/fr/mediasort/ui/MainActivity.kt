@@ -1,0 +1,267 @@
+package fr.mediasort.ui
+
+import android.Manifest
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.provider.Settings
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.HelpOutline
+import androidx.compose.material.icons.automirrored.outlined.Undo
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+
+class MainActivity : ComponentActivity() {
+    private val m: Modele by viewModels()
+
+    override fun onCreate(etat: Bundle?) {
+        super.onCreate(etat)
+        enableEdgeToEdge()
+        setContent { Theme { Surface(Modifier.fillMaxSize(), color = Couleurs.creme) { Application(m) } } }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        m.reprendre()
+    }
+}
+
+@Composable
+private fun Application(m: Modele) {
+    if (!m.accesFichiers || !m.accesLieux) return Autorisations(m)
+    BackHandler(m.pile.size > 1 && m.tache == null) { m.retour() }
+    val e = m.pile.last()
+    val garde = rememberSaveableStateHolder()
+    // chaque écran garde sa position quand on ouvre une photo puis qu'on revient
+    garde.SaveableStateProvider(m.pile.size.toString() + e::class.simpleName) {
+        when (e) {
+            Ecran.Accueil -> Accueil(m)
+            Ecran.Bilan -> EcranBilan(m)
+            is Ecran.Comparer -> EcranComparer(m, e)
+            Ecran.Dates -> EcranDates(m)
+            Ecran.Noms -> EcranNoms(m)
+            Ecran.Ranger -> EcranRanger(m)
+            Ecran.Doublons -> EcranDoublons(m)
+            Ecran.Carte -> EcranCarte(m)
+            Ecran.Sauvegarde -> EcranSauvegarde(m)
+            Ecran.Abimes -> EcranAbimes(m)
+            Ecran.Tous -> EcranTous(m)
+            Ecran.Corbeille -> EcranCorbeille(m)
+            Ecran.Aide -> EcranAide(m)
+            is Ecran.Detail -> EcranDetail(m, e.f)
+            is Ecran.ChoixDossier -> EcranDossier(m, e)
+        }
+    }
+    m.tache?.let { Attente(it) }
+    m.message?.let { Compte(m, it) }
+}
+
+@Composable
+private fun Attente(t: Tache) {
+    val v = LocalView.current
+    DisposableEffect(t) { v.keepScreenOn = true; onDispose { v.keepScreenOn = false } }
+    BackHandler { }
+    AlertDialog({}, title = { Text(t.titre, fontWeight = FontWeight.Bold, fontSize = 21.sp) }, text = {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(if (t.arret) "Arrêt en cours…" else if (t.total > 0) "${t.texte} : ${t.n} sur ${t.total}" else t.texte)
+            if (t.total > 0) LinearProgressIndicator({ t.n.toFloat() / t.total }, Modifier.fillMaxWidth().height(8.dp)) else LinearProgressIndicator(Modifier.fillMaxWidth().height(8.dp))
+            Petit("Laissez MediaSort ouvert pendant ce temps.")
+        }
+    }, confirmButton = { BoutonSimple("Arrêter", actif = !t.arret) { t.arret = true } })
+}
+
+@Composable
+private fun Compte(m: Modele, x: Message) {
+    fun fermer() { m.message = null }
+    AlertDialog(::fermer, title = { Text(x.titre, fontWeight = FontWeight.Bold, fontSize = 21.sp) }, text = {
+        Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
+            if (x.texte.isNotEmpty()) Text(x.texte)
+            if (x.erreurs.isNotEmpty()) {
+                Text("${fr.mediasort.moteur.nombre(x.erreurs.size, "fichier laissé", "fichiers laissés")} de côté :", fontWeight = FontWeight.Bold)
+                x.erreurs.take(30).forEach { Petit(it) }
+                if (x.erreurs.size > 30) Petit("… et ${x.erreurs.size - 30} autres")
+            }
+        }
+    }, confirmButton = {
+        Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
+            GrosBouton("OK", action = ::fermer)
+            if (x.bouton.isNotEmpty()) BoutonSimple(x.bouton) { fermer(); x.action() }
+            if (x.annulable) BoutonSimple("Annuler cette action") { fermer(); m.annulerDerniere() }
+        }
+    })
+}
+
+@Composable
+private fun Autorisations(m: Modele) {
+    val c = androidx.compose.ui.platform.LocalContext.current
+    fun reglages(action: String) {
+        try { c.startActivity(Intent(action, Uri.parse("package:" + c.packageName))) }
+        catch (_: ActivityNotFoundException) { c.startActivity(Intent(Settings.ACTION_SETTINGS)) }
+    }
+    var refus by remember { mutableStateOf(false) }
+    val demande = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { m.reprendre(); refus = !(m.accesFichiers && m.accesLieux) }
+    fun demander() {
+        if (refus) return reglages(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+        demande.launch(buildList {
+            if (Build.VERSION.SDK_INT >= 33) { add(Manifest.permission.READ_MEDIA_IMAGES); add(Manifest.permission.READ_MEDIA_VIDEO) }
+            else add(Manifest.permission.READ_EXTERNAL_STORAGE)
+            if (Build.VERSION.SDK_INT < 30) add(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+            if (Build.VERSION.SDK_INT >= 29) add(Manifest.permission.ACCESS_MEDIA_LOCATION)
+        }.toTypedArray())
+    }
+    val deux = Build.VERSION.SDK_INT >= 30
+    Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp), Arrangement.spacedBy(16.dp)) {
+        Text("Bienvenue dans MediaSort", fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold, color = Couleurs.bleu)
+        Text("Pour trier vos photos et vos fichiers, MediaSort a besoin de votre accord. Rien n’est envoyé sur Internet : l’application n’y a pas accès.")
+        if (deux) Carton {
+            Text("1. Accès aux fichiers", fontWeight = FontWeight.Bold, fontSize = 19.sp)
+            Spacer(Modifier.height(6.dp))
+            if (m.accesFichiers) Text("C’est fait.", color = Couleurs.bleu) else {
+                Text("Sur l’écran qui s’ouvre, activez l’interrupteur, puis revenez ici.")
+                Spacer(Modifier.height(12.dp))
+                GrosBouton("Autoriser") { if (Build.VERSION.SDK_INT >= 30) reglages(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION) }
+            }
+        }
+        if (!deux || m.accesFichiers) Carton {
+            Text(if (deux) "2. Accès aux photos" else "Accès aux fichiers", fontWeight = FontWeight.Bold, fontSize = 19.sp)
+            Spacer(Modifier.height(6.dp))
+            Text(if (refus) "L’accord a été refusé. Ouvrez les réglages, puis « Autorisations », et autorisez toutes les photos et vidéos."
+            else "Choisissez « Tout autoriser ». Cela permet aussi de lire le lieu des photos.")
+            Spacer(Modifier.height(12.dp))
+            GrosBouton(if (refus) "Ouvrir les réglages" else "Autoriser", action = ::demander)
+        }
+    }
+}
+
+private class Bouton(val texte: String, val icone: ImageVector, val ecran: Ecran, val concerne: String = "")
+
+private const val MEDIAS = "Photos et vidéos"
+
+// « Trouver les doublons » et « Faire le bilan » sont au-dessus, sur toute la largeur
+private val BOUTONS = listOf(
+    Bouton("Corriger les dates", Icons.Outlined.EditCalendar, Ecran.Dates, MEDIAS),
+    Bouton("Renommer", Icons.Outlined.DriveFileRenameOutline, Ecran.Noms, MEDIAS),
+    Bouton("Ranger par date", Icons.Outlined.CreateNewFolder, Ecran.Ranger, MEDIAS),
+    Bouton("Voir sur une carte", Icons.Outlined.Map, Ecran.Carte, MEDIAS),
+    Bouton("Vérifier une sauvegarde", Icons.Outlined.VerifiedUser, Ecran.Sauvegarde, "Tous les fichiers"),
+    Bouton("Fichiers abîmés", Icons.Outlined.BrokenImage, Ecran.Abimes, "Photos, vidéos, musique, documents, archives"),
+    Bouton("Voir tous les fichiers", Icons.Outlined.GridView, Ecran.Tous),
+)
+
+@Composable
+private fun BoutonLarge(titre: String, detail: String, icone: ImageVector, couleur: Color, action: () -> Unit) = Row(
+    Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(couleur).clickable(role = Role.Button, onClick = action).padding(14.dp),
+    verticalAlignment = Alignment.CenterVertically
+) {
+    Icon(icone, null, Modifier.size(36.dp), tint = Color.White)
+    Column(Modifier.padding(start = 14.dp)) {
+        Text(titre, color = Color.White, fontSize = 19.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold)
+        Text(detail, color = Color.White, fontSize = 14.sp, lineHeight = 18.sp)
+    }
+}
+
+@Composable
+private fun Accueil(m: Modele) {
+    var annuler by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 16.dp)) {
+    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 12.dp), Arrangement.spacedBy(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("MediaSort", Modifier.weight(1f), fontSize = 28.sp, fontWeight = FontWeight.Bold, color = Couleurs.bleu)
+            IconButton({ m.aller(Ecran.Aide) }) { Icon(Icons.AutoMirrored.Outlined.HelpOutline, "Aide", tint = Couleurs.bleu) }
+        }
+        Reglage("Où chercher ?", m.nomDossier(m.racine)) {
+            m.aller(Ecran.ChoixDossier("Où chercher ?", m.racine) { m.choisirRacine(it) })
+        }
+        BoutonLarge("Trouver les doublons", "Tous les fichiers : photos, vidéos, musique, documents…", Icons.Outlined.ContentCopy, Couleurs.bleu) { m.aller(Ecran.Doublons) }
+        BoutonLarge("Faire le bilan", "Doublons, dates, fichiers abîmés", Icons.Outlined.Checklist, Couleurs.brique) { m.aller(Ecran.Bilan) }
+        for (paire in BOUTONS.chunked(2)) Row(Modifier.height(IntrinsicSize.Min), Arrangement.spacedBy(12.dp)) {
+            for (b in paire) Column(
+                Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(20.dp)).background(Couleurs.bleu)
+                    .clickable(role = Role.Button) { m.aller(b.ecran) }.heightIn(min = 96.dp).padding(14.dp),
+                Arrangement.SpaceBetween
+            ) {
+                Icon(b.icone, null, Modifier.size(36.dp), tint = Color.White)
+                Column(Modifier.padding(top = 10.dp)) {
+                    Text(b.texte, color = Color.White, fontSize = 17.sp, lineHeight = 21.sp, fontWeight = FontWeight.Bold)
+                    if (b.concerne.isNotEmpty()) Text(b.concerne, color = Color.White, fontSize = 14.sp, lineHeight = 18.sp)
+                }
+            }
+        }
+    }
+        // toujours visibles, même sur un petit écran
+        Row(Modifier.padding(vertical = 8.dp).height(IntrinsicSize.Min), Arrangement.spacedBy(12.dp)) {
+            Secondaire("Annuler la dernière action", Icons.AutoMirrored.Outlined.Undo, m.derniere != null, Modifier.weight(1f)) { annuler = true }
+            Secondaire(if (m.jetes > 0) "Corbeille (${m.jetes})" else "Corbeille", Icons.Outlined.Delete, true, Modifier.weight(1f)) { m.aller(Ecran.Corbeille) }
+        }
+    }
+    val d = m.derniere
+    if (annuler && d != null) Dialogue("Annuler la dernière action ?", "Oui, annuler", { annuler = false }, non = "Non, revenir", action = m::annulerDerniere) {
+        Text("${d.first}, le ${d.second}.")
+        Text("Tout sera remis comme avant.")
+    }
+}
+
+@Composable
+private fun Secondaire(t: String, i: ImageVector, actif: Boolean, modifier: Modifier, action: () -> Unit) = Row(
+    modifier.fillMaxHeight().clip(RoundedCornerShape(20.dp)).background(Color.White).clickable(actif, role = Role.Button, onClick = action)
+        .heightIn(min = 64.dp).padding(14.dp), verticalAlignment = Alignment.CenterVertically
+) {
+    val c = if (actif) Couleurs.bleu else Color(0xFF8B9593)
+    Icon(i, null, tint = c)
+    Text(t, Modifier.padding(start = 10.dp), color = c, fontWeight = FontWeight.Bold, fontSize = 15.sp, lineHeight = 19.sp)
+}
+
+@Composable
+private fun EcranAide(m: Modele) = Page("Aide", m::retour) {
+    Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), Arrangement.spacedBy(12.dp)) {
+        for ((t, x) in listOf(
+            "Vous gardez toujours la main" to "MediaSort vous montre ce qu’il va faire avant d’agir. « Annuler la dernière action », sur l’accueil, remet tout comme avant.",
+            "Où vont les fichiers jetés ?" to "Dans la corbeille de MediaSort. Ils y restent, et prennent de la place, jusqu’à ce que vous la vidiez. Pensez à la vider avant de désinstaller l’application.",
+            "Pourquoi une date est-elle fausse ?" to "L’horloge de l’appareil était mal réglée, la photo a été numérisée, ou une copie a changé la date du fichier. MediaSort compare la date inscrite dans la photo, le nom du fichier et celui du dossier. Si une photo est datée très loin de ses voisines numérotées, elle est signalée aussi.",
+            "Quelle photo garder ?" to "Quand des photos se ressemblent, « Comparer côte à côte » les montre deux par deux. MediaSort propose la plus grande, puis la plus nette. C’est vous qui choisissez : rien n’est coché d’avance.",
+            "Et mes photos WhatsApp ?" to "WhatsApp et les autres applications cherchent leurs fichiers à un endroit précis. MediaSort ne les renomme pas, ne les range pas et ne les coche jamais d’office. Vous pouvez leur donner une date.",
+            "Google Photos" to "Google Photos sauvegarde d’office les photos de l’appareil photo, pas forcément celles des autres dossiers. Après un rangement, vérifiez dans ses réglages les dossiers sauvegardés.",
+            "Les limites" to "La date ne peut pas être inscrite dans les vidéos AVI, MKV et MTS, ni dans les images GIF et BMP. Un défaut au milieu d’une photo HEIC ou RAW peut échapper au contrôle des fichiers abîmés. Les fichiers cachés ne sont pas examinés.",
+        )) Carton { Text(t, fontWeight = FontWeight.Bold, fontSize = 18.sp); Spacer(Modifier.height(4.dp)); Text(x) }
+        val poids by produceState(0L, m.version) { value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { fr.mediasort.moteur.poidsOriginaux() } }
+        if (poids > 0) Carton {
+            Text("Originaux conservés : ${fr.mediasort.moteur.taille(poids)}", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            Text("Copies gardées pour pouvoir annuler une correction de date.")
+            var sur by remember { mutableStateOf(false) }
+            Spacer(Modifier.height(8.dp))
+            BoutonSimple("Effacer ces copies") { sur = true }
+            if (sur) Dialogue("Effacer ces copies ?", "Oui, effacer", { sur = false }, action = {
+                m.lancer("Suppression", { _, _ -> fr.mediasort.moteur.dossierOriginaux().deleteRecursively() }) { m.version++ }
+            }) { Text("Vos photos ne sont pas touchées, mais certaines corrections de dates ne pourront plus être annulées.") }
+        }
+        Petit("Villes : GeoNames, licence CC BY 4.0. Contours des pays : Natural Earth, domaine public.")
+        Petit("MediaSort pour Android, version 1.6")
+    }
+}
