@@ -78,7 +78,7 @@ def boutons(d, titre, f):
     n, o = QPushButton('Fermer'), QPushButton(titre)
     n.clicked.connect(d.reject)
     o.clicked.connect(f)
-    o.setStyleSheet('font-weight: bold')
+    o.setObjectName('principal')
     for b in (n, o):
         b.setAutoDefault(False)
     h.addStretch(1)
@@ -120,7 +120,7 @@ class Portee(QComboBox):
 class EcrireDates(QDialog):
     def __init__(self, selection, affichees, confirmer, parent=None):
         super().__init__(parent)
-        self.setWindowTitle('Écrire les dates')
+        self.setWindowTitle('Inscrire les dates')
         self.resize(900, 600)
         self.confirmer, self.resume, self.erreurs = confirmer, '', []
         self.portee = Portee(selection, affichees)
@@ -134,12 +134,12 @@ class EcrireDates(QDialog):
         self.info = texte_simple('')
         l = QVBoxLayout(self)
         l.addWidget(texte_simple('La date écrite est celle de la colonne « Date retenue ». Si elle est fausse, fermez '
-                                 'cette fenêtre et utilisez d’abord « Corriger la date… ».'))
+                                 'cette fenêtre et utilisez d’abord « Indiquer la vraie date… ».'))
         for w in (self.portee, self.interne, self.modif, self.garder):
             l.addWidget(w)
         l.addWidget(self.arbre, 1)
         l.addWidget(self.info)
-        h, self.go = boutons(self, 'Écrire', self.lancer)
+        h, self.go = boutons(self, 'Inscrire', self.lancer)
         l.addLayout(h)
         self.portee.currentIndexChanged.connect(self.remplir)
         self.interne.toggled.connect(self.remplir)
@@ -182,7 +182,7 @@ class EcrireDates(QDialog):
             t.append(f'{formats} fichier(s) dont le format n’accepte pas de date interne (AVI, MKV, MTS, BMP…).')
         self.info.setText('\n'.join(t))
         self.go.setEnabled(bool(self.lot))
-        self.go.setText(f'Écrire dans {len(self.lot)} fichier(s)')
+        self.go.setText(f'Inscrire dans {len(self.lot)} fichier(s)')
 
     def lancer(self):
         i, m, g = self.interne.isChecked(), self.modif.isChecked(), self.garder.isChecked()
@@ -195,7 +195,7 @@ class EcrireDates(QDialog):
         t = f'{len(self.lot)} fichier(s) vont être modifiés. L’image elle-même ne change pas.\n\n'
         t += ('Vous pourrez annuler avec Ctrl+Z.' if g or not place else
               'ATTENTION : sans copie des originaux, la date interne ne pourra pas être rétablie.')
-        if not self.confirmer(self, 'Écrire les dates', t, 'Écrire les dates'):
+        if not self.confirmer(self, 'Inscrire les dates', t, 'Inscrire les dates'):
             return
         lot = self.lot
         r, e = executer(self, 'Écriture des dates', lambda p, s: dates.appliquer(lot, i, m, g, p, s))

@@ -1,0 +1,148 @@
+"""MediaSort - écran d'accueil : un gros bouton par tâche."""
+import os
+
+from PyQt5.QtCore import QPointF, QRectF, Qt, pyqtSignal
+from PyQt5.QtGui import QColor, QPainter, QPainterPath, QPen, QPixmap
+from PyQt5.QtWidgets import (QCheckBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QScrollArea,
+                             QSizePolicy, QVBoxLayout, QWidget)
+
+# clé, titre, explication, couleur
+TACHES = [
+    ('dates', 'Corriger les dates', 'Trouve les photos dont la date est fausse et la corrige', '#24566b'),
+    ('renommer', 'Renommer', 'Donne aux photos un nom clair, avec leur date', '#24566b'),
+    ('ranger', 'Ranger par date', 'Classe les photos dans des dossiers par année et par mois', '#24566b'),
+    ('doublons', 'Trouver les doublons', 'Repère les fichiers en double pour libérer de la place', '#24566b'),
+    ('carte', 'Voir sur une carte', 'Montre où les photos ont été prises', '#3f7d58'),
+    ('sauvegarde', 'Vérifier une sauvegarde', 'Dit si une copie contient bien tous vos fichiers', '#3f7d58'),
+    ('abimes', 'Fichiers abîmés', 'Repère les photos et vidéos qui ne s’ouvrent plus', '#3f7d58'),
+    ('parcourir', 'Voir tous les fichiers', 'Liste détaillée, avec toutes les options', '#6b6558'),
+]
+
+
+def icone(cle, couleur, cote=52):
+    """Pictogramme blanc sur fond de couleur, dessiné sur une grille de 48."""
+    pix = QPixmap(cote * 2, cote * 2)
+    pix.fill(Qt.transparent)
+    q = QPainter(pix)
+    q.setRenderHint(QPainter.Antialiasing)
+    q.scale(cote / 24, cote / 24)
+    q.setPen(Qt.NoPen)
+    q.setBrush(QColor(couleur))
+    q.drawRoundedRect(QRectF(0, 0, 48, 48), 11, 11)
+    q.setBrush(Qt.NoBrush)
+    q.setPen(QPen(Qt.white, 3, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+
+    def trait(*p):
+        c = QPainterPath(QPointF(*p[0]))
+        for x in p[1:]:
+            c.lineTo(*x)
+        q.drawPath(c)
+    if cle == 'dates':
+        q.drawEllipse(QPointF(24, 24), 13, 13)
+        trait((24, 16), (24, 24), (30, 28))
+    elif cle == 'renommer':
+        trait((13, 35), (15, 28), (30, 13), (35, 18), (20, 33), (13, 35))
+        trait((26, 36), (36, 36))
+    elif cle == 'ranger':
+        trait((11, 35), (11, 14), (20, 14), (23, 18), (37, 18), (37, 35), (11, 35))
+        trait((24, 22), (24, 31))
+        trait((20, 27.5), (24, 31), (28, 27.5))
+    elif cle == 'doublons':
+        q.drawRoundedRect(QRectF(11, 11, 18, 20), 3, 3)
+        trait((34, 18), (37, 18), (37, 38), (19, 38), (19, 36))
+    elif cle == 'carte':
+        c = QPainterPath(QPointF(24, 38))
+        c.cubicTo(18, 30, 14, 26, 14, 20)
+        c.cubicTo(14, 7, 34, 7, 34, 20)
+        c.cubicTo(34, 26, 30, 30, 24, 38)
+        q.drawPath(c)
+        q.drawEllipse(QPointF(24, 20), 3.2, 3.2)
+    elif cle == 'sauvegarde':
+        trait((24, 10), (36, 14), (36, 24), (32, 32), (24, 38), (16, 32), (12, 24), (12, 14), (24, 10))
+        trait((18.5, 23.5), (22.5, 27.5), (30, 19))
+    elif cle == 'abimes':
+        trait((24, 11), (38, 36), (10, 36), (24, 11))
+        trait((24, 20), (24, 27))
+        trait((24, 31.4), (24, 31.6))
+    else:
+        for y in (15, 24, 33):
+            trait((12, y), (12.2, y))
+            trait((19, y), (36, y))
+    q.end()
+    pix.setDevicePixelRatio(2)
+    return pix
+
+
+class BoutonTache(QPushButton):
+    def __init__(self, cle, titre, texte, couleur):
+        super().__init__()
+        self.setObjectName('tache')
+        self.setAccessibleName(titre)
+        self.setAccessibleDescription(texte)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setMinimumSize(210, 172)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        i, t, d = QLabel(), QLabel(titre), QLabel(texte)
+        i.setPixmap(icone(cle, couleur))
+        t.setStyleSheet('font-size: 13pt; font-weight: bold')
+        l = QVBoxLayout(self)
+        l.setContentsMargins(16, 16, 16, 14)
+        l.setSpacing(8)
+        for w in (i, t, d):
+            w.setAttribute(Qt.WA_TransparentForMouseEvents)
+            l.addWidget(w)
+        for w in (t, d):
+            w.setWordWrap(True)
+        l.addStretch(1)
+
+
+class Accueil(QScrollArea):
+    tache = pyqtSignal(str)
+
+    def __init__(self):
+        super().__init__()
+        self.setWidgetResizable(True)
+        self.setFrameShape(QFrame.NoFrame)
+        self.dossier = QLabel()
+        self.dossier.setTextFormat(Qt.PlainText)
+        self.dossier.setStyleSheet('font-size: 15pt; font-weight: bold')
+        self.chemin = QLabel()
+        self.chemin.setTextFormat(Qt.PlainText)
+        self.chemin.setWordWrap(True)
+        self.changer = QPushButton('Choisir un autre dossier…')
+        self.sous = QCheckBox('Avec tous ses sous-dossiers')
+        self.message = QLabel()
+        self.message.setTextFormat(Qt.PlainText)
+        self.message.setStyleSheet('font-size: 13pt')
+        haut, g = QHBoxLayout(), QVBoxLayout()
+        for w in (QLabel('Dossier à traiter'), self.dossier, self.chemin):
+            g.addWidget(w)
+        d = QVBoxLayout()
+        d.addWidget(self.changer)
+        d.addWidget(self.sous)
+        haut.addLayout(g, 1)
+        haut.addLayout(d)
+        grille = QGridLayout()
+        grille.setSpacing(14)
+        self.boutons = {}
+        for i, (cle, titre, texte, couleur) in enumerate(TACHES):
+            b = self.boutons[cle] = BoutonTache(cle, titre, texte, couleur)
+            b.clicked.connect(lambda _, c=cle: self.tache.emit(c))
+            grille.addWidget(b, i // 4, i % 4)
+        w = QWidget()
+        l = QVBoxLayout(w)
+        l.setContentsMargins(26, 18, 26, 18)
+        l.setSpacing(16)
+        l.addLayout(haut)
+        l.addWidget(self.message)
+        l.addLayout(grille, 1)
+        self.setWidget(w)
+
+    def montrer(self, chemin):
+
+        self.dossier.setText(os.path.basename(chemin) or chemin)
+        self.chemin.setText(chemin)
+
+    def occupe(self, oui):
+        for b in (*self.boutons.values(), self.changer, self.sous):
+            b.setEnabled(not oui)

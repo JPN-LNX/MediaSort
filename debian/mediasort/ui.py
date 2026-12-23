@@ -4,18 +4,19 @@ import os
 import shutil
 import sys
 
-from PyQt5.QtCore import (QAbstractTableModel, QDateTime, QDir, QModelIndex, QSettings, QSize, QSortFilterProxyModel,
+from PyQt5.QtCore import (QAbstractTableModel, QDateTime, QDir, QModelIndex, QSettings, QSize, QSortFilterProxyModel, QStandardPaths,
                           Qt, QThread, QUrl, pyqtSignal)
 from PyQt5.QtGui import QColor, QDesktopServices, QIcon, QImageReader, QPixmap
 from PyQt5.QtWidgets import (QAbstractItemView, QAction, QApplication, QCheckBox, QComboBox, QDateTimeEdit, QDialog,
                              QDialogButtonBox, QFileDialog, QFileSystemModel, QFormLayout, QHBoxLayout, QHeaderView,
                              QLabel, QLineEdit, QMainWindow, QMenu, QMessageBox, QProgressBar, QPushButton,
-                             QSplitter, QTableView, QToolBar, QTreeView, QVBoxLayout, QWidget)
+                             QSizePolicy, QSplitter, QStackedWidget, QTableView, QToolButton, QTreeView, QVBoxLayout, QWidget)
 
 from . import core, doublons, outils
+from .accueil import Accueil
 
-VERSION = '2.0'
-COLS = ['', 'Nom actuel', 'Prise de vue', 'Date du nom', 'Modification', 'Création', 'Incohérences', 'Nouveau nom',
+VERSION = '2.1'
+COLS = ['', 'Nom actuel', 'Prise de vue', 'Date du nom', 'Modification', 'Création', 'Problème de date', 'Nouveau nom',
         'Date retenue', 'Dossier', 'Lieu']
 C_COCHE, C_NOM, C_PRISE, C_DNOM, C_MODIF, C_CREA, C_ANO, C_NOUV, C_RET, C_DOS, C_LIEU = range(11)
 COULEURS = {3: QColor(214, 69, 65, 60), 2: QColor(230, 160, 40, 55), 1: QColor(120, 130, 145, 40)}
@@ -28,6 +29,32 @@ AIDES = {
     C_NOUV: 'Double-cliquez pour modifier un nom à la main',
     C_LIEU: 'Ville la plus proche de la position GPS enregistrée dans la photo (approximatif)',
     C_RET: 'Date utilisée pour le nouveau nom, et sa provenance',
+}
+
+
+STYLE = '''
+QPushButton, QToolButton { padding: 7px 14px; }
+QToolButton::menu-indicator { image: none; }
+QComboBox, QLineEdit { padding: 4px; }
+QPushButton#tache { text-align: left; border: 1px solid palette(mid); border-radius: 12px; background: palette(base); }
+QPushButton#tache:hover, QPushButton#tache:focus { border: 2px solid #d2603a; }
+QPushButton#tache:pressed { background: palette(midlight); }
+QPushButton#principal { background: #24566b; color: white; font-weight: bold; border: none; border-radius: 6px;
+                        padding: 10px 20px; }
+QPushButton#principal:hover { background: #2f6c86; }
+QPushButton#principal:disabled { background: palette(midlight); color: palette(mid); }
+'''
+# mode -> (titre, consigne, filtre de départ, colonnes montrées ou None pour toutes)
+MODES = {
+    'dates': ('Corriger les dates',
+              'Voici les fichiers dont la date semble fausse. <b>1.</b> Sélectionnez ceux qui vont ensemble. '
+              '<b>2.</b> Indiquez leur vraie date. <b>3.</b> Inscrivez-la dans les fichiers.',
+              '!', {C_NOM, C_ANO, C_PRISE, C_RET, C_DOS}),
+    'renommer': ('Renommer',
+                 'Vérifiez les nouveaux noms, décochez ce que vous ne voulez pas changer, puis cliquez sur Renommer. '
+                 'Les fichiers dont la date est douteuse ne sont pas cochés.',
+                 'R', {C_COCHE, C_NOM, C_NOUV, C_ANO, C_DOS}),
+    'parcourir': ('Voir tous les fichiers', '', '', None),
 }
 
 
@@ -202,7 +229,7 @@ class DialogueDate(QDialog):
         self.jour.toggled.connect(lambda b: self.decaler.setEnabled(not b and all(f.prise for f in self.f)))
         t = QLabel(f"{len(self.f)} fichier(s). Première photo : <b>{self.f[0].nom}</b><br>"
                    "Indiquez sa vraie date. Elle servira au nouveau nom et au rangement. Pour l'inscrire aussi dans "
-                   "les photos, cliquez ensuite sur « Écrire les dates… ».")
+                   "les photos, cliquez ensuite sur « Inscrire les dates dans les fichiers… ».")
         t.setWordWrap(True)
         b = QDialogButtonBox(QDialogButtonBox.Cancel)
         b.addButton('Utiliser cette date', QDialogButtonBox.AcceptRole)
@@ -273,9 +300,11 @@ class Fenetre(QMainWindow):
     def __init__(self, depart=None):
         super().__init__()
         self.setWindowTitle('MediaSort')
-        self.resize(1400, 800)
+        self.resize(1200, 780)
+        self.setStyleSheet(STYLE)
         self.reglages = QSettings('mediasort', 'mediasort')
         self.racine, self.fil, self.suite = '', None, ''
+        self.mode, self.frais, self.apres = 'accueil', False, None     # frais : la liste correspond au dossier
 
         # explorateur
         self.fs = QFileSystemModel()
@@ -295,7 +324,7 @@ class Fenetre(QMainWindow):
         self.adresse.returnPressed.connect(lambda: self.choisir(os.path.expanduser(self.adresse.text())))
         self.sous = QCheckBox('Inclure les sous-dossiers')
         self.sous.setToolTip('Affiche aussi le contenu de tous les sous-dossiers')
-        self.sous.toggled.connect(lambda *_: self.analyser())
+        self.sous.toggled.connect(self.regler_sous)
         self.b_analyse = QPushButton('Actualiser')
         self.b_analyse.clicked.connect(self.analyser_ou_stop)
         haut = QHBoxLayout()
@@ -306,7 +335,7 @@ class Fenetre(QMainWindow):
 
         # filtres
         self.choix = QComboBox()
-        for t, c in [('Tous les fichiers', ''), ('Incohérences importantes', '!'), ('Toutes les incohérences', '*'),
+        for t, c in [('Tous les fichiers', ''), ('Dates douteuses', '!'), ('Tous les problèmes de date', '*'),
                      ('À renommer', 'R'), ('Cochés', 'C'), ('Avec une position GPS', 'P'),
                      ('Choisies sur la carte', 'G')]:
             self.choix.addItem(t, c)
@@ -340,7 +369,8 @@ class Fenetre(QMainWindow):
         self.table.setAlternatingRowColors(True)
         h = self.table.horizontalHeader()
         h.setSectionResizeMode(QHeaderView.Interactive)
-        for c, w in enumerate((30, 230, 145, 145, 145, 145, 210, 260, 230, 200, 170)):
+        h.setStretchLastSection(True)
+        for c, w in enumerate((30, 230, 165, 165, 165, 165, 230, 260, 230, 200, 170)):
             self.table.setColumnWidth(c, w)
         # l'essentiel d'abord : incohérences et nouveau nom juste après le nom actuel
         h.moveSection(C_ANO, 2)
@@ -365,24 +395,41 @@ class Fenetre(QMainWindow):
         self.repli = QCheckBox('À défaut, utiliser la date de modification')
         self.repli.setToolTip('Pour les fichiers sans date interne ni date dans le nom. Moins fiable.')
         self.repli.toggled.connect(self.reevaluer)
-        self.b_cocher = QPushButton('Cocher les lignes affichées')
+        self.b_cocher = QPushButton('Tout cocher')
+        self.b_cocher.setToolTip('Coche toutes les lignes affichées')
         self.b_cocher.clicked.connect(lambda: self.cocher(True))
         b_deco = QPushButton('Tout décocher')
         b_deco.clicked.connect(lambda: self.cocher(False))
-        self.b_date = QPushButton('Corriger la date…')
+        self.b_date = QPushButton('Indiquer la vraie date…')
         self.b_date.setToolTip('Pour les lignes sélectionnées dont la date retenue est fausse ou absente')
         self.b_date.clicked.connect(self.corriger_date)
         self.b_renommer = QPushButton('Renommer')
-        self.b_renommer.setStyleSheet('font-weight: bold')
+        self.b_renommer.setObjectName('principal')
         self.b_renommer.clicked.connect(self.renommer)
+        self.b_modele = QPushButton('Changer le modèle de nom')
+        self.b_modele.setCheckable(True)
+        self.b_modele.toggled.connect(lambda v: self.boite_modele.setVisible(v or self.mode == 'parcourir'))
+        self.b_selection = QPushButton('Tout sélectionner')
+        self.b_selection.clicked.connect(self.table.selectAll)
+        self.b_ecrire = QPushButton('Inscrire les dates dans les fichiers…')
+        self.b_ecrire.setObjectName('principal')
+        self.b_ecrire.clicked.connect(self.ecrire_dates)
         l1, l2 = QHBoxLayout(), QHBoxLayout()
+        l1.setContentsMargins(0, 0, 0, 0)
         l1.addWidget(QLabel('Modèle de nom :'))
         l1.addWidget(self.motif, 1)
         l1.addWidget(self.repli)
-        for w in (self.b_cocher, b_deco, self.b_date):
+        self.boite_modele = QWidget()
+        self.boite_modele.setLayout(l1)
+        for w in (self.b_cocher, b_deco, self.b_modele, self.b_selection, self.b_date):
             l2.addWidget(w)
         l2.addStretch(1)
+        l2.addWidget(self.b_ecrire)
         l2.addWidget(self.b_renommer)
+        self.par_mode = {self.b_cocher: ('renommer', 'parcourir'), b_deco: ('renommer', 'parcourir'),
+                         self.b_modele: ('renommer',), self.b_selection: ('dates',),
+                         self.b_date: ('dates', 'parcourir'), self.b_ecrire: ('dates', 'parcourir'),
+                         self.b_renommer: ('renommer', 'parcourir'), self.arbre: ('parcourir',)}
 
         # aperçu
         self.apercu = Apercu()
@@ -401,62 +448,109 @@ class Fenetre(QMainWindow):
         lc.addLayout(filtres)
         lc.addWidget(self.vide, 1)
         lc.addWidget(self.table, 1)
-        lc.addLayout(l1)
+        lc.addWidget(self.boite_modele)
         lc.addLayout(l2)
         sp = QSplitter()
         for w in (self.arbre, centre, droite):
             sp.addWidget(w)
         sp.setSizes([230, 880, 290])
         sp.setStretchFactor(1, 1)
-        tout = QWidget()
-        lt = QVBoxLayout(tout)
-        lt.addLayout(haut)
+        # bandeau commun aux écrans de travail
+        self.b_retour = QPushButton('←  Accueil')
+        self.b_retour.clicked.connect(lambda: self.aller('accueil'))
+        self.titre = QLabel()
+        self.titre.setStyleSheet('font-size: 15pt; font-weight: bold')
+        self.ou = QLabel()
+        self.ou.setTextFormat(Qt.PlainText)
+        self.ou.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.consigne = QLabel()
+        self.consigne.setWordWrap(True)
+        self.consigne.setStyleSheet('font-size: 11pt')
+        bandeau = QHBoxLayout()
+        bandeau.addWidget(self.b_retour)
+        bandeau.addSpacing(8)
+        bandeau.addWidget(self.titre)
+        bandeau.addSpacing(8)
+        bandeau.addWidget(self.ou, 1)
+        self.boite_adresse = QWidget()
+        haut.setContentsMargins(0, 0, 0, 0)
+        self.boite_adresse.setLayout(haut)
+        travail = QWidget()
+        lt = QVBoxLayout(travail)
+        lt.addLayout(bandeau)
+        lt.addWidget(self.consigne)
+        lt.addWidget(self.boite_adresse)
         lt.addWidget(sp, 1)
+
+        self.accueil = Accueil()
+        self.accueil.sous.setChecked(self.reglages.value('sous', 'oui') == 'oui')
+        self.sous.blockSignals(True)
+        self.sous.setChecked(self.accueil.sous.isChecked())
+        self.sous.blockSignals(False)
+        self.accueil.sous.toggled.connect(self.regler_sous)
+        self.accueil.changer.clicked.connect(self.parcourir)
+        self.accueil.tache.connect(self.lancer)
+
+        self.pages = QStackedWidget()
+        self.pages.addWidget(self.accueil)
+        self.pages.addWidget(travail)
+        self.b_annuler = QPushButton('Annuler la dernière action…')
+        self.b_annuler.clicked.connect(self.annuler)
+        self.b_plus = QToolButton()
+        self.b_plus.setText('Autres options  ▾')
+        self.b_plus.setPopupMode(QToolButton.InstantPopup)
+        pied = QHBoxLayout()
+        pied.setContentsMargins(12, 0, 12, 0)
+        pied.addWidget(self.b_annuler)
+        pied.addStretch(1)
+        pied.addWidget(self.b_plus)
+        tout = QWidget()
+        l = QVBoxLayout(tout)
+        l.setContentsMargins(0, 0, 0, 4)
+        l.addWidget(self.pages, 1)
+        l.addLayout(pied)
         self.setCentralWidget(tout)
 
         self.barre = QProgressBar()
         self.barre.setMaximumWidth(260)
         self.barre.hide()
+        self.b_stop = QPushButton('Arrêter')
+        self.b_stop.clicked.connect(self.analyser_ou_stop)
+        self.b_stop.hide()
         self.etat = QLabel()
         self.statusBar().addWidget(self.etat, 1)
         self.statusBar().addPermanentWidget(self.barre)
+        self.statusBar().addPermanentWidget(self.b_stop)
 
-        m = self.menuBar().addMenu('Fichier')
+        # tout reste accessible ici et par les raccourcis clavier
+        m = QMenu(self)
+        self.b_plus.setMenu(m)
         self.action(m, 'Ouvrir un dossier…', self.parcourir, 'Ctrl+O')
-        self.action(m, 'Exporter la liste affichée (CSV)…', self.exporter, 'Ctrl+E')
+        self.liste_seule = [
+            self.action(m, 'Exporter la liste affichée (CSV)…', self.exporter, 'Ctrl+E'),
+            self.action(m, 'Mettre la sélection à la corbeille…', lambda: self.retirer(False), 'Del'),
+            self.action(m, 'Supprimer définitivement la sélection…', lambda: self.retirer(True), 'Shift+Del')]
         m.addSeparator()
-        self.action(m, 'Quitter', self.close, 'Ctrl+Q')
-        m = self.menuBar().addMenu('Édition')
-        self.action(m, 'Annuler la dernière action…', self.annuler, 'Ctrl+Z')
+        for titre, c, touche in (
+                ('Trouver les doublons…', 'doublons', 'Ctrl+D'), ('Ranger par date…', 'ranger', 'Ctrl+R'),
+                ('Voir sur une carte…', 'carte', 'Ctrl+M'), ('Vérifier une sauvegarde…', 'sauvegarde', None),
+                ('Fichiers abîmés…', 'abimes', None)):
+            self.action(m, titre, lambda c=c: self.lancer(c), touche)
+        self.liste_seule.append(self.action(m, 'Inscrire les dates dans les fichiers…', self.ecrire_dates, 'Ctrl+I'))
         m.addSeparator()
-        self.action(m, 'Mettre la sélection à la corbeille…', lambda: self.retirer(False), 'Del')
-        self.action(m, 'Supprimer définitivement la sélection…', lambda: self.retirer(True), 'Shift+Del')
-        m = self.menuBar().addMenu('Outils')
-        b = QToolBar('Outils')
-        b.setMovable(False)
-        b.setToolButtonStyle(Qt.ToolButtonTextOnly)
-        self.addToolBar(b)
-        for titre, f, r, bulle in (
-                ('Doublons…', self.chercher_doublons, 'Ctrl+D',
-                 'Chercher les fichiers en double, de tous les types, dans ce dossier et ses sous-dossiers'),
-                ('Écrire les dates…', self.ecrire_dates, 'Ctrl+I',
-                 'Inscrire la date retenue dans les photos, et remettre la date de modification'),
-                ('Ranger…', self.ranger, 'Ctrl+R', 'Ranger les photos et vidéos par année et par mois'),
-                ('Carte…', self.carte, 'Ctrl+M', 'Voir sur une carte où les photos ont été prises'),
-                ('Vérifier une sauvegarde…', self.sauvegarde, None,
-                 'Comparer deux dossiers et lister ce qui manque dans la sauvegarde'),
-                ('Fichiers abîmés…', self.abimes, None, 'Repérer les fichiers illisibles ou incomplets')):
-            a = self.action(m, titre, f, r)
-            a.setToolTip(bulle)
-            b.addAction(a)
-        m.addSeparator()
+        self.a_annuler = self.action(m, 'Annuler la dernière action…', self.annuler, 'Ctrl+Z')
         self.action(m, 'Effacer les originaux conservés…', self.vider_originaux)
-        m = self.menuBar().addMenu('Aide')
-        self.action(m, 'Que signifient les incohérences ?', self.aide, 'F1')
+        m.addSeparator()
+        self.action(m, 'Que signifient les problèmes de date ?', self.aide, 'F1')
         self.action(m, 'À propos', self.a_propos)
+        self.action(m, 'Quitter', self.close, 'Ctrl+Q')
 
+        self.aller('accueil')
         self.compter()
-        depart = depart or self.reglages.value('dossier', '') or os.path.expanduser('~')
+        images = QStandardPaths.writableLocation(QStandardPaths.PicturesLocation)
+        depart = depart or self.reglages.value('dossier', '')
+        if not os.path.isdir(depart):       # premier lancement, ou disque débranché
+            depart = images if os.path.isdir(images) else os.path.expanduser('~')
         if os.path.isdir(depart):
             self.choisir(depart)
 
@@ -466,7 +560,85 @@ class Fenetre(QMainWindow):
         if raccourci:
             a.setShortcut(raccourci)
         menu.addAction(a)
+        self.addAction(a)               # le raccourci marche même menu fermé
         return a
+
+    # ------------------------------------------------ écrans
+
+    def aller(self, mode):
+        self.mode = mode
+        for f in self.modele.l:
+            # sécurité : on ne garde pas de cases cochées d'un écran à l'autre
+            f.coche = mode == 'renommer' and bool(f.nouveau) and (f.gravite < 3 or f.manuelle is not None)
+        for a in self.liste_seule:
+            a.setEnabled(mode != 'accueil')
+        self.table.clearSelection()
+        self.cherche.clear()
+        titre, consigne, filtre, colonnes = MODES.get(mode, ('', '', '', None))
+        self.choix.setCurrentIndex(self.choix.findData(filtre))
+        self.filtrer()
+        if mode != 'accueil':
+            self.titre.setText(titre)
+            self.consigne.setText(consigne)
+            self.consigne.setVisible(bool(consigne))
+            self.boite_adresse.setVisible(mode == 'parcourir')
+            self.boite_modele.setVisible(mode == 'parcourir' or mode == 'renommer' and self.b_modele.isChecked())
+            for w, modes in self.par_mode.items():
+                w.setVisible(mode in modes)
+            for c in range(len(COLS)):
+                self.table.setColumnHidden(c, colonnes is not None and c not in colonnes)
+        self.modele.rafraichir()
+        self.pages.setCurrentIndex(mode != 'accueil')
+        self.maj()
+
+    def maj(self):
+        """Met à jour ce qui dépend du dossier, de la lecture en cours et de l'historique."""
+        self.accueil.montrer(self.racine)
+        self.ou.setText('' if self.mode == 'parcourir' else self.racine)
+        self.ou.setToolTip(self.racine)
+        self.accueil.occupe(bool(self.fil))
+        self.b_stop.setVisible(bool(self.fil))
+        self.accueil.message.setText('Lecture des fichiers en cours…' if self.fil
+                                     else 'Que voulez-vous faire ?')
+        j = None if self.fil else core.dernier_journal()
+        self.b_annuler.setEnabled(bool(j))
+        self.a_annuler.setEnabled(bool(j))
+        self.b_annuler.setToolTip(core.titre_journal(core.lire_journal(j)) if j else 'Rien à annuler')
+
+    def lancer(self, tache):
+        if self.fil:
+            return
+        direct = {'doublons': self.chercher_doublons, 'sauvegarde': self.sauvegarde, 'abimes': self.abimes}
+        if tache in direct:
+            direct[tache]()
+        else:
+            self.avec_liste({'ranger': self.ranger, 'carte': self.carte}.get(tache, lambda: self.aller(tache)))
+
+    def avec_liste(self, suite):
+        """Lance `suite` une fois le dossier lu."""
+        if self.frais:
+            suite()
+        else:
+            self.apres = suite
+            self.analyser()
+
+    def perimer(self):
+        """Le contenu du dossier a changé : relire maintenant si la liste est à l'écran, sinon plus tard."""
+        self.frais = False
+        if self.mode != 'accueil':
+            self.analyser()
+        else:
+            self.modele.charger([], self.racine)
+            self.compter()
+            self.maj()
+
+    def regler_sous(self, v):
+        for c in (self.sous, self.accueil.sous):
+            c.blockSignals(True)
+            c.setChecked(v)
+            c.blockSignals(False)
+        self.reglages.setValue('sous', 'oui' if v else 'non')
+        self.perimer()
 
     # ------------------------------------------------ navigation et analyse
 
@@ -484,7 +656,10 @@ class Fenetre(QMainWindow):
         d = os.path.abspath(d)
         self.situer(d)
         if d != self.racine:
-            self.analyser()
+            if self.mode == 'accueil':
+                self.racine = d
+                self.reglages.setValue('dossier', d)
+            self.perimer()
 
     def parcourir(self):
         d = QFileDialog.getExistingDirectory(self, 'Choisir un dossier', self.adresse.text())
@@ -494,7 +669,9 @@ class Fenetre(QMainWindow):
     def analyser_ou_stop(self):
         if self.fil:
             self.fil.requestInterruption()
-            self.suite = ''
+            self.arrete = True              # Qt oublie la demande dès que le fil est terminé
+            self.suite, self.apres = '', None
+            self.b_stop.setEnabled(False)
             self.b_analyse.setEnabled(False)
         else:
             self.analyser()
@@ -519,7 +696,8 @@ class Fenetre(QMainWindow):
         self.barre.setRange(0, 0)
         self.barre.show()
         self.etat.setText('Lecture des dates…')
-        self.fil = Analyse(d, self.sous.isChecked(), self)
+        self.fil, self.frais, self.arrete = Analyse(d, self.sous.isChecked(), self), False, False
+        self.maj()
         self.compter()
         self.fil.recu.connect(self.recevoir)
         self.fil.avance.connect(self.avancer)
@@ -538,9 +716,10 @@ class Fenetre(QMainWindow):
         self.barre.setRange(0, total)
         self.barre.setValue(n)
         self.etat.setText(f'Lecture des dates : {n} / {total}')
+        self.accueil.message.setText(f'Lecture des fichiers : {n} / {total}')
 
     def analyse_finie(self, erreur):
-        arret = self.fil.isInterruptionRequested()
+        arret = self.arrete
         self.fil.wait()
         self.fil = None
         self.barre.hide()
@@ -550,10 +729,15 @@ class Fenetre(QMainWindow):
             self.suite = ''
             self.analyser()
             return
+        self.b_stop.setEnabled(True)
+        self.frais, suite, self.apres = not arret and not erreur, self.apres, None
         self.planifier()
-        self.compter('Analyse interrompue, liste partielle.' if arret else '')
+        self.compter('Lecture interrompue, liste partielle.' if arret else '')
+        self.maj()
         if erreur:
-            QMessageBox.critical(self, "L'analyse a échoué", erreur)
+            QMessageBox.critical(self, "La lecture a échoué", erreur)
+        elif suite and not arret:
+            suite()
 
     # ------------------------------------------------ table
 
@@ -578,9 +762,9 @@ class Fenetre(QMainWindow):
         if l:
             g = sum(f.gravite >= 2 for f in l)
             self.etat.setText(f'{avant} {len(l)} fichiers, {self.filtre.rowCount()} affichés · '
-                              f'{g} avec une incohérence importante · {n} cochés'.strip())
-        elif self.racine and not self.fil:
-            self.etat.setText('Aucun fichier dans ce dossier.')
+                              f'{g} avec une date douteuse{f" · {n} cochés" if n else ""}'.strip())
+        elif not self.fil:
+            self.etat.setText('Aucun fichier dans ce dossier.' if self.frais else '')
         # jamais de liste blanche sans explication
         rien = self.filtre.rowCount() == 0
         self.table.setVisible(not rien)
@@ -591,6 +775,10 @@ class Fenetre(QMainWindow):
     def message_vide(self):
         if self.fil:
             return 'Lecture du dossier…'
+        if self.modele.l and not self.cherche.text() and self.choix.currentData() == {'dates': '!', 'renommer': 'R'}.get(
+                self.mode):
+            return ('Aucune date douteuse dans ce dossier.' if self.mode == 'dates'
+                    else 'Tous les fichiers datés portent déjà un nom clair.')
         if self.modele.l:
             return 'Aucun fichier ne correspond au filtre ou à la recherche.\n' \
                    'Choisissez « Tous les fichiers » pour tout revoir.'
@@ -615,6 +803,7 @@ class Fenetre(QMainWindow):
         for f in self.modele.l:
             f.coche = f.coche and bool(f.nouveau)
         self.modele.rafraichir()
+        self.compter()                  # après le filtre, qui suit les changements de date
 
     def reevaluer(self, *_):
         for f in self.modele.l:
@@ -649,8 +838,8 @@ class Fenetre(QMainWindow):
         m.addSeparator()
         m.addAction('Cocher la sélection', lambda: self.cocher_selection(True))
         m.addAction('Décocher la sélection', lambda: self.cocher_selection(False))
-        m.addAction('Corriger la date…', self.corriger_date)
-        m.addAction('Écrire les dates…', self.ecrire_dates)
+        m.addAction('Indiquer la vraie date…', self.corriger_date)
+        m.addAction('Inscrire les dates dans les fichiers…', self.ecrire_dates)
         m.addAction('Oublier les corrections manuelles', self.oublier)
         m.addSeparator()
         m.addAction('Mettre à la corbeille…', lambda: self.retirer(False))
@@ -665,8 +854,9 @@ class Fenetre(QMainWindow):
     def corriger_date(self):
         l = [f for f in self.selection() if f.media]
         if not l:
-            QMessageBox.information(self, 'Corriger la date',
-                                    'Sélectionnez d’abord une ou plusieurs photos ou vidéos dans la liste.')
+            QMessageBox.information(self, 'Indiquer la vraie date',
+                                    'Sélectionnez d’abord une ou plusieurs photos ou vidéos dans la liste.\n\n'
+                                    'Pour en choisir plusieurs, cliquez en maintenant la touche Ctrl ou Maj.')
             return
         d = DialogueDate(l, self)
         if d.exec_():
@@ -700,6 +890,7 @@ class Fenetre(QMainWindow):
         finally:
             QApplication.restoreOverrideCursor()
         self.reevaluer()
+        self.maj()
         self.bilan(f'{n} fichier(s) renommé(s).', err)
 
     def retirer(self, definitif):
@@ -728,9 +919,10 @@ class Fenetre(QMainWindow):
         if not self.racine:
             return
         d = doublons.Doublons(self.racine, Apercu, confirmer, self)
+        d.chercher()                    # la recherche part toute seule
         d.exec_()
         if d.modifie:
-            self.analyser()
+            self.perimer()
 
     def pret(self):
         if self.fil or not self.modele.l:
@@ -744,6 +936,7 @@ class Fenetre(QMainWindow):
             d = outils.EcrireDates(self.selection(), self.affichees(), confirmer, self)
             if d.exec_():
                 self.reevaluer()
+                self.maj()
                 self.bilan(d.resume, d.erreurs)
 
     def ranger(self):
@@ -751,11 +944,8 @@ class Fenetre(QMainWindow):
             d = outils.Ranger(self.selection(), self.affichees(), self.racine, confirmer, self)
             if d.exec_():
                 self.bilan(d.resume, d.erreurs)
-                self.sous.blockSignals(True)
-                self.sous.setChecked(True)      # les fichiers sont maintenant dans des sous-dossiers
-                self.sous.blockSignals(False)
                 self.adresse.setText(self.racine)
-                self.analyser()
+                self.regler_sous(True)          # les fichiers sont maintenant dans des sous-dossiers
 
     def carte(self):
         if not self.pret():
@@ -770,7 +960,7 @@ class Fenetre(QMainWindow):
         d = Carte(l, Apercu, self)
         if d.exec_():
             self.filtre.carte = {f.chemin for f in d.choisies}
-            self.cherche.clear()
+            self.aller('parcourir')
             self.choix.setCurrentIndex(self.choix.findData('G'))
             self.filtrer()
 
@@ -782,7 +972,7 @@ class Fenetre(QMainWindow):
             d = outils.Abimes(self.racine, Apercu, confirmer, self)
             d.exec_()
             if d.modifie:
-                self.analyser()
+                self.perimer()
 
     def vider_originaux(self):
         outils.vider_originaux(self, confirmer)
@@ -814,7 +1004,7 @@ class Fenetre(QMainWindow):
         self.bilan(f'{n} fichier(s) sont revenus à leur état précédent.', err)
         if self.racine:
             self.adresse.setText(self.racine)
-            self.analyser()
+            self.perimer()
 
     def exporter(self):
         if not self.modele.l:
@@ -842,11 +1032,11 @@ class Fenetre(QMainWindow):
                             f.nouveau, f.ville, f.pays, *(str(x).replace('.', ',') for x in f.gps or ('', ''))])
 
     def aide(self):
-        QMessageBox.information(self, 'Incohérences', (
+        QMessageBox.information(self, 'Problèmes de date', (
             '<p><b>Rouge : la date est probablement fausse</b><br>'
             '<i>Nom ≠ prise de vue</i> : le nom donne une autre date que l’appareil, souvent après une retouche.<br>'
             '<i>Dossier ≠ date</i> : le dossier s’appelle « août 2004 » mais la photo dit janvier. '
-            'L’horloge de l’appareil était sans doute déréglée. Sélectionnez les photos puis « Corriger la date… ».<br>'
+            'L’horloge de l’appareil était sans doute déréglée. Sélectionnez les photos puis « Indiquer la vraie date… ».<br>'
             '<i>Date impossible</i> : date future ou antérieure à 1990.</p>'
             '<p><b>Orange : à vérifier</b><br>'
             '<i>Photo numérisée</i> : la date est celle du scan.<br>'
@@ -874,6 +1064,9 @@ def main():
         print('Anciens journaux non repris :', e, file=sys.stderr)
     app = QApplication(sys.argv)
     app.setApplicationName('MediaSort')
+    p = app.font()
+    p.setPointSizeF(max(10.5, p.pointSizeF()))
+    app.setFont(p)
     app.setDesktopFileName('mediasort')
     app.setWindowIcon(QIcon.fromTheme('mediasort'))
     f = Fenetre(sys.argv[1] if len(sys.argv) > 1 and os.path.isdir(sys.argv[1]) else None)

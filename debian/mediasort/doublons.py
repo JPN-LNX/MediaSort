@@ -307,7 +307,7 @@ class Doublons(QDialog):
         self.b_suppr = QPushButton('Supprimer définitivement…')
         self.b_suppr.clicked.connect(lambda: self.retirer(True))
         self.b_jeter = QPushButton()
-        self.b_jeter.setStyleSheet('font-weight: bold')
+        self.b_jeter.setObjectName('principal')
         self.b_jeter.clicked.connect(lambda: self.retirer(False))
         for b in (self.b_go, self.b_tout, b0, self.b_suppr, self.b_jeter):
             b.setAutoDefault(False)
@@ -336,8 +336,10 @@ class Doublons(QDialog):
     def chercher(self):
         if self.fil:
             self.fil.requestInterruption()
+            self.arrete = True              # Qt oublie la demande dès que le fil est terminé
             self.b_go.setEnabled(False)
             return
+        self.arrete = False
         self.arbre.clear()
         self.compter()
         self.b_go.setText('Arrêter')
@@ -356,7 +358,7 @@ class Doublons(QDialog):
         self.etat.setText(f'{t} : {n} / {total}')
 
     def fini(self, groupes, erreur):
-        arret = self.fil.isInterruptionRequested()
+        arret = self.arrete
         self.fil.wait()
         self.fil = None
         self.barre.hide()
