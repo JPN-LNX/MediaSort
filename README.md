@@ -1,0 +1,38 @@
+# MediaSort
+
+MediaSort trie, date, range et vérifie les photos, les vidéos et les autres fichiers. Il fonctionne sans Internet, sous Debian et sous Android.
+
+- **Trouver les doublons**, pour tous les types de fichiers
+- **Corriger les dates** incohérentes et **renommer** en masse
+- **Ranger** par année et par mois
+- **Voir les photos sur une carte**
+- **Vérifier une sauvegarde** et repérer les **fichiers abîmés**
+- **Annuler** la dernière action
+
+![Accueil sous Debian](captures/debian/accueil.png)
+
+![Accueil sous Android](captures/android/apercu-1.6.png)
+
+## Installer
+
+- **Debian :** télécharger [mediasort_2.3.2_all.deb](telechargements/debian/mediasort_2.3.2_all.deb), puis `sudo apt install ./mediasort_2.3.2_all.deb`
+- **Android 8 ou plus :** télécharger [MediaSort-1.6.apk](telechargements/android/MediaSort-1.6.apk) sur le téléphone et l'ouvrir
+
+Les anciennes versions sont dans [telechargements/](telechargements/).
+
+## Contenu du dépôt
+
+| Dossier | Contenu |
+| --- | --- |
+| `debian/` | Version Debian (Python, PyQt5) : sources, tests, `construire.sh` pour fabriquer le paquet |
+| `android/` | Version Android (Kotlin, Jetpack Compose), voir [android/LISEZMOI.md](android/LISEZMOI.md) |
+| `telechargements/` | Paquets `.deb` et `.apk` de toutes les versions, y compris ChronoTri, l'ancêtre de MediaSort |
+| `captures/` | Captures d'écran |
+
+Pour lancer un test Debian : `mkdir -p ~/w && MS=debian python3 debian/tests/test_moteur.py`. `test_22.py` et `test_reel.py` ont aussi besoin de photos d'exemple qui ne sont pas dans ce dépôt.
+
+La clé de signature Android n'est pas dans ce dépôt et ne doit jamais y être ajoutée.
+
+## Données et composants
+
+Villes : [GeoNames](https://www.geonames.org) (CC BY 4.0). Contours des pays : Natural Earth. Détails et licences dans [le fichier copyright](debian/paquet/usr/share/doc/mediasort/copyright).
