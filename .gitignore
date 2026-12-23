@@ -1,0 +1,9 @@
+# Clé de signature Android : ne jamais la publier
+signature/
+*.jks
+*.keystore
+cle.properties
+
+__pycache__/
+*.pyc
+/debian/sortie/
