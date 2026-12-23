@@ -6,16 +6,19 @@ from PyQt5.QtGui import QColor, QPainter, QPainterPath, QPen, QPixmap
 from PyQt5.QtWidgets import (QCheckBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QScrollArea,
                              QSizePolicy, QVBoxLayout, QWidget)
 
-# clé, titre, explication, couleur
+TOUS, MEDIAS = 'Tous les fichiers', 'Photos et vidéos'
+# clé, titre, fichiers concernés, explication, couleur
 TACHES = [
-    ('dates', 'Corriger les dates', 'Trouve les photos dont la date est fausse et la corrige', '#24566b'),
-    ('renommer', 'Renommer', 'Donne aux photos un nom clair, avec leur date', '#24566b'),
-    ('ranger', 'Ranger par date', 'Classe les photos dans des dossiers par année et par mois', '#24566b'),
-    ('doublons', 'Trouver les doublons', 'Repère les fichiers en double pour libérer de la place', '#24566b'),
-    ('carte', 'Voir sur une carte', 'Montre où les photos ont été prises', '#3f7d58'),
-    ('sauvegarde', 'Vérifier une sauvegarde', 'Dit si une copie contient bien tous vos fichiers', '#3f7d58'),
-    ('abimes', 'Fichiers abîmés', 'Repère les photos et vidéos qui ne s’ouvrent plus', '#3f7d58'),
-    ('parcourir', 'Voir tous les fichiers', 'Liste détaillée, avec toutes les options', '#6b6558'),
+    ('doublons', 'Trouver les doublons', 'Tous les fichiers : photos, vidéos, musique, documents…',
+     'Repère les fichiers en double pour libérer de la place', '#24566b'),
+    ('dates', 'Corriger les dates', MEDIAS, 'Trouve les photos dont la date est fausse et la corrige', '#24566b'),
+    ('renommer', 'Renommer', MEDIAS, 'Donne aux photos un nom clair, avec leur date', '#24566b'),
+    ('ranger', 'Ranger par date', MEDIAS, 'Classe les photos dans des dossiers par année et par mois', '#24566b'),
+    ('carte', 'Voir sur une carte', MEDIAS, 'Montre où les photos ont été prises', '#3f7d58'),
+    ('sauvegarde', 'Vérifier une sauvegarde', TOUS, 'Dit si une copie contient bien tous vos fichiers', '#3f7d58'),
+    ('abimes', 'Fichiers abîmés', 'Photos, vidéos, musique, documents, archives',
+     'Repère les fichiers qui ne s’ouvrent plus', '#3f7d58'),
+    ('parcourir', 'Voir tous les fichiers', TOUS, 'Liste détaillée, avec toutes les options', '#6b6558'),
 ]
 
 
@@ -74,24 +77,25 @@ def icone(cle, couleur, cote=52):
 
 
 class BoutonTache(QPushButton):
-    def __init__(self, cle, titre, texte, couleur):
+    def __init__(self, cle, titre, concerne, texte, couleur):
         super().__init__()
         self.setObjectName('tache')
         self.setAccessibleName(titre)
-        self.setAccessibleDescription(texte)
+        self.setAccessibleDescription(f'{concerne}. {texte}')
         self.setCursor(Qt.PointingHandCursor)
         self.setMinimumSize(210, 172)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
-        i, t, d = QLabel(), QLabel(titre), QLabel(texte)
+        i, t, c, d = QLabel(), QLabel(titre), QLabel(concerne), QLabel(texte)
         i.setPixmap(icone(cle, couleur))
         t.setStyleSheet('font-size: 13pt; font-weight: bold')
+        c.setStyleSheet(f'color: {couleur}; font-weight: bold')
         l = QVBoxLayout(self)
         l.setContentsMargins(16, 16, 16, 14)
         l.setSpacing(8)
-        for w in (i, t, d):
+        for w in (i, t, c, d):
             w.setAttribute(Qt.WA_TransparentForMouseEvents)
             l.addWidget(w)
-        for w in (t, d):
+        for w in (t, c, d):
             w.setWordWrap(True)
         l.addStretch(1)
 
@@ -131,8 +135,8 @@ class Accueil(QScrollArea):
         grille = QGridLayout()
         grille.setSpacing(14)
         self.boutons = {}
-        for i, (cle, titre, texte, couleur) in enumerate(TACHES):
-            b = self.boutons[cle] = BoutonTache(cle, titre, texte, couleur)
+        for i, (cle, titre, concerne, texte, couleur) in enumerate(TACHES):
+            b = self.boutons[cle] = BoutonTache(cle, titre, concerne, texte, couleur)
             b.clicked.connect(lambda _, c=cle: self.tache.emit(c))
             grille.addWidget(b, i // 4, i % 4)
         w = QWidget()
