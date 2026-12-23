@@ -125,12 +125,23 @@ def date_du_nom(nom):
     return date_dans_texte(tige)[0]
 
 
+RE_COPIE = re.compile(r'sauvegarde|backup|archive|copie', re.I)
+
+
+def limite(chemin):
+    """Jusqu'où remonter pour chercher un dossier daté : le dossier personnel, sinon la racine."""
+    perso = os.path.expanduser('~')
+    return perso if chemin.startswith(perso + os.sep) else os.sep
+
+
 def date_du_dossier(chemin, racine):
     """Date écrite dans le nom du dossier daté le plus proche (racine comprise)."""
     d = os.path.dirname(chemin)
     racine = os.path.normpath(racine)
     while True:
-        r = date_dans_texte(os.path.basename(d))[0]
+        n = os.path.basename(d)
+        # « Sauvegarde 2018 » donne la date de la copie, pas celle des photos
+        r = None if RE_COPIE.search(n) else date_dans_texte(n)[0]
         if r:
             return r
         if d == racine or len(d) <= len(racine):
@@ -203,9 +214,11 @@ class Fichier:
         return max((ANOMALIES[c][0] for c in self.anomalies), default=0)
 
 
-def lister(racine, recursif=True):
+def lister(racine, recursif=True, stop=None):
     res = []
     for d, sous, noms in os.walk(racine):
+        if stop and stop():
+            break
         sous[:] = sorted(s for s in sous if not s.startswith('.')) if recursif else []
         for n in sorted(noms):
             p = os.path.join(d, n)
@@ -244,13 +257,17 @@ def _exif(chemins):
         return {}
 
 
-def analyser(racine, recursif=True, progression=None, stop=None, lot=60):
-    chemins, res = lister(racine, recursif), []
+def analyser(racine, recursif=True, progression=None, stop=None, recu=None, lot=40):
+    """Lit un dossier par lots ; `recu` est appelé avec chaque lot dès qu'il est prêt."""
+    chemins, res, haut = lister(racine, recursif, stop), [], limite(racine)
     for i in range(0, len(chemins), lot):
         if stop and stop():
             break
         groupe = chemins[i:i + lot]
-        res += lire(groupe, racine)
+        lus = lire(groupe, haut)
+        res += lus
+        if recu:
+            recu(lus)
         if progression:
             progression(min(i + lot, len(chemins)), len(chemins))
     return res

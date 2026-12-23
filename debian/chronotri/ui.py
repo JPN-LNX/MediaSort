@@ -12,9 +12,9 @@ from PyQt5.QtWidgets import (QAbstractItemView, QAction, QApplication, QCheckBox
                              QLabel, QLineEdit, QMainWindow, QMenu, QMessageBox, QProgressBar, QPushButton,
                              QSplitter, QTableView, QTreeView, QVBoxLayout, QWidget)
 
-from . import core
+from . import core, doublons
 
-VERSION = '1.0'
+VERSION = '1.1'
 COLS = ['', 'Nom actuel', 'Prise de vue', 'Date du nom', 'Modification', 'Création', 'Incohérences', 'Nouveau nom',
         'Date retenue', 'Dossier']
 C_COCHE, C_NOM, C_PRISE, C_DNOM, C_MODIF, C_CREA, C_ANO, C_NOUV, C_RET, C_DOS = range(10)
@@ -44,7 +44,8 @@ def confirmer(parent, titre, texte, bouton):
 
 class Analyse(QThread):
     avance = pyqtSignal(int, int)
-    fini = pyqtSignal(list, str)
+    recu = pyqtSignal(list)
+    fini = pyqtSignal(str)
 
     def __init__(self, racine, recursif, parent=None):
         super().__init__(parent)
@@ -52,10 +53,11 @@ class Analyse(QThread):
 
     def run(self):
         try:
-            r = core.analyser(self.racine, self.recursif, self.avance.emit, self.isInterruptionRequested)
-            self.fini.emit(r, '')
+            core.analyser(self.racine, self.recursif, self.avance.emit, self.isInterruptionRequested,
+                          self.recu.emit)
+            self.fini.emit('')
         except Exception as e:      # l'erreur est montrée à l'utilisateur
-            self.fini.emit([], str(e))
+            self.fini.emit(str(e))
 
 
 class Modele(QAbstractTableModel):
@@ -69,6 +71,12 @@ class Modele(QAbstractTableModel):
         self.beginResetModel()
         self.l, self.racine = l, racine
         self.endResetModel()
+
+    def ajouter(self, l):
+        if l:
+            self.beginInsertRows(QModelIndex(), len(self.l), len(self.l) + len(l) - 1)
+            self.l += l
+            self.endInsertRows()
 
     def rowCount(self, p=QModelIndex()):
         return 0 if p.isValid() else len(self.l)
@@ -263,13 +271,17 @@ class Fenetre(QMainWindow):
         self.adresse.setPlaceholderText('Choisissez un dossier à gauche, ou saisissez son chemin')
         self.adresse.returnPressed.connect(lambda: self.choisir(os.path.expanduser(self.adresse.text())))
         self.sous = QCheckBox('Inclure les sous-dossiers')
-        self.sous.setChecked(True)
-        self.b_analyse = QPushButton('Analyser')
+        self.sous.setToolTip('Affiche aussi le contenu de tous les sous-dossiers')
+        self.sous.toggled.connect(lambda *_: self.analyser())
+        self.b_analyse = QPushButton('Actualiser')
         self.b_analyse.clicked.connect(self.analyser_ou_stop)
         haut = QHBoxLayout()
         b = QPushButton('Dossier parent')
         b.clicked.connect(lambda: self.choisir(os.path.dirname(self.adresse.text())))
-        for w in (b, self.adresse, self.sous, self.b_analyse):
+        self.b_doublons = QPushButton('Doublons…')
+        self.b_doublons.setToolTip('Chercher les doublons dans ce dossier et ses sous-dossiers')
+        self.b_doublons.clicked.connect(self.chercher_doublons)
+        for w in (b, self.adresse, self.sous, self.b_analyse, self.b_doublons):
             haut.addWidget(w)
 
         # filtres
@@ -317,6 +329,11 @@ class Fenetre(QMainWindow):
         self.table.doubleClicked.connect(lambda i: i.column() != C_NOUV and self.ouvrir(self.ligne(i)))
         self.table.selectionModel().currentChanged.connect(self.montrer)
 
+        self.vide = QLabel()
+        self.vide.setAlignment(Qt.AlignCenter)
+        self.vide.setWordWrap(True)
+        self.vide.setStyleSheet('font-size: 13pt; padding: 24px')
+
         # renommage
         self.motif = QComboBox()
         self.motif.setEditable(True)
@@ -361,6 +378,7 @@ class Fenetre(QMainWindow):
         lc = QVBoxLayout(centre)
         lc.setContentsMargins(0, 0, 0, 0)
         lc.addLayout(filtres)
+        lc.addWidget(self.vide, 1)
         lc.addWidget(self.table, 1)
         lc.addLayout(l1)
         lc.addLayout(l2)
@@ -389,6 +407,11 @@ class Fenetre(QMainWindow):
         self.action(m, 'Quitter', self.close, 'Ctrl+Q')
         m = self.menuBar().addMenu('Édition')
         self.action(m, 'Annuler le dernier renommage…', self.annuler, 'Ctrl+Z')
+        m.addSeparator()
+        self.action(m, 'Mettre la sélection à la corbeille…', lambda: self.retirer(False), 'Del')
+        self.action(m, 'Supprimer définitivement la sélection…', lambda: self.retirer(True), 'Shift+Del')
+        m = self.menuBar().addMenu('Outils')
+        self.action(m, 'Chercher les doublons…', self.chercher_doublons, 'Ctrl+D')
         m = self.menuBar().addMenu('Aide')
         self.action(m, 'Que signifient les incohérences ?', self.aide, 'F1')
         self.action(m, 'À propos', self.a_propos)
@@ -396,7 +419,7 @@ class Fenetre(QMainWindow):
         self.compter()
         depart = depart or self.reglages.value('dossier', '') or os.path.expanduser('~')
         if os.path.isdir(depart):
-            self.situer(depart)
+            self.choisir(depart)
 
     def action(self, menu, titre, f, raccourci=None):
         a = QAction(titre, self)
@@ -415,13 +438,13 @@ class Fenetre(QMainWindow):
         self.arbre.scrollTo(i)
 
     def choisir(self, d):
-        if self.fil:
-            return
         if not os.path.isdir(d):
             QMessageBox.warning(self, 'Dossier introuvable', f'Ce dossier n’existe pas :\n{d}')
             return
-        self.situer(os.path.abspath(d))
-        self.etat.setText('Cliquez sur Analyser pour lire les dates de ce dossier.')
+        d = os.path.abspath(d)
+        self.situer(d)
+        if d != self.racine:
+            self.analyser()
 
     def parcourir(self):
         d = QFileDialog.getExistingDirectory(self, 'Choisir un dossier', self.adresse.text())
@@ -431,6 +454,7 @@ class Fenetre(QMainWindow):
     def analyser_ou_stop(self):
         if self.fil:
             self.fil.requestInterruption()
+            self.suite = ''
             self.b_analyse.setEnabled(False)
         else:
             self.analyser()
@@ -439,6 +463,10 @@ class Fenetre(QMainWindow):
         d = os.path.abspath(os.path.expanduser(self.adresse.text()))
         if not os.path.isdir(d):
             return self.choisir(d)
+        if self.fil:                    # on change de dossier pendant une lecture
+            self.suite = d
+            self.fil.requestInterruption()
+            return
         if not shutil.which('exiftool'):
             QMessageBox.critical(self, 'ExifTool manquant',
                                  'Installez-le avec :\nsudo apt install libimage-exiftool-perl')
@@ -452,26 +480,37 @@ class Fenetre(QMainWindow):
         self.barre.show()
         self.etat.setText('Lecture des dates…')
         self.fil = Analyse(d, self.sous.isChecked(), self)
+        self.compter()
+        self.fil.recu.connect(self.recevoir)
         self.fil.avance.connect(self.avancer)
         self.fil.fini.connect(self.analyse_finie)
         self.fil.start()
+
+    def recevoir(self, l):
+        if self.suite:
+            return
+        for f in l:
+            core.evaluer(f, self.repli.isChecked())
+        self.modele.ajouter(l)
+        self.compter()
 
     def avancer(self, n, total):
         self.barre.setRange(0, total)
         self.barre.setValue(n)
         self.etat.setText(f'Lecture des dates : {n} / {total}')
 
-    def analyse_finie(self, l, erreur):
+    def analyse_finie(self, erreur):
         arret = self.fil.isInterruptionRequested()
         self.fil.wait()
         self.fil = None
         self.barre.hide()
-        self.b_analyse.setText('Analyser')
+        self.b_analyse.setText('Actualiser')
         self.b_analyse.setEnabled(True)
-        for f in l:
-            core.evaluer(f, self.repli.isChecked())
-        core.planifier(l, self.motif.currentText())
-        self.modele.charger(l, self.racine)
+        if self.suite:
+            self.suite = ''
+            self.analyser()
+            return
+        self.planifier()
         self.compter('Analyse interrompue, liste partielle.' if arret else '')
         if erreur:
             QMessageBox.critical(self, "L'analyse a échoué", erreur)
@@ -502,6 +541,29 @@ class Fenetre(QMainWindow):
                               f'{g} avec une incohérence importante · {n} cochés'.strip())
         elif self.racine and not self.fil:
             self.etat.setText('Aucun fichier dans ce dossier.')
+        # jamais de liste blanche sans explication
+        rien = self.filtre.rowCount() == 0
+        self.table.setVisible(not rien)
+        self.vide.setVisible(rien)
+        if rien:
+            self.vide.setText(self.message_vide())
+
+    def message_vide(self):
+        if self.fil:
+            return 'Lecture du dossier…'
+        if self.modele.l:
+            return 'Aucun fichier ne correspond au filtre ou à la recherche.\n' \
+                   'Choisissez « Tous les fichiers » pour tout revoir.'
+        if not self.racine:
+            return 'Choisissez un dossier à gauche.'
+        try:
+            n = sum(e.is_dir() and not e.name.startswith('.') for e in os.scandir(self.racine))
+        except OSError:
+            return "Vous n'avez pas le droit de lire ce dossier."
+        if n and not self.sous.isChecked():
+            return f'Pas de fichier directement dans ce dossier, mais {n} sous-dossier(s).\n' \
+                   'Ouvrez-en un à gauche, ou cochez « Inclure les sous-dossiers ».'
+        return 'Ce dossier ne contient aucun fichier.'
 
     def cocher(self, v):
         for f in (self.affichees() if v else self.modele.l):
@@ -547,6 +609,9 @@ class Fenetre(QMainWindow):
         m.addAction('Décocher la sélection', lambda: self.cocher_selection(False))
         m.addAction('Corriger la date…', self.corriger_date)
         m.addAction('Oublier les corrections manuelles', self.oublier)
+        m.addSeparator()
+        m.addAction('Mettre à la corbeille…', lambda: self.retirer(False))
+        m.addAction('Supprimer définitivement…', lambda: self.retirer(True))
         m.exec_(self.table.viewport().mapToGlobal(pos))
 
     def cocher_selection(self, v):
@@ -594,6 +659,36 @@ class Fenetre(QMainWindow):
         self.reevaluer()
         self.bilan(f'{n} fichier(s) renommé(s).', err)
 
+    def retirer(self, definitif):
+        """Retire les lignes sélectionnées (en bleu), pas les lignes cochées pour le renommage."""
+        l = self.selection()
+        if self.fil or not l:
+            QMessageBox.information(self, 'Retirer des fichiers', 'Attendez la fin de la lecture du dossier.'
+                                    if self.fil else 'Sélectionnez d’abord un ou plusieurs fichiers dans la liste.')
+            return
+        if not doublons.demander_retrait(self, [f.chemin for f in l], definitif, confirmer):
+            return
+        faits, err = set(), []
+        for f in l:
+            try:
+                doublons.retirer(f.chemin, definitif)
+                faits.add(id(f))
+            except OSError as e:
+                err.append(f'{f.chemin} : {e.strerror}')
+        self.modele.charger([f for f in self.modele.l if id(f) not in faits], self.racine)
+        self.planifier()
+        self.compter(f'{len(faits)} fichier(s) ' + ('supprimé(s) définitivement.' if definitif
+                                                    else 'mis à la corbeille.'))
+        doublons.signaler(self, err)
+
+    def chercher_doublons(self):
+        if not self.racine:
+            return
+        d = doublons.Doublons(self.racine, Apercu, confirmer, self)
+        d.exec_()
+        if d.modifie:
+            self.analyser()
+
     def bilan(self, t, err):
         m = QMessageBox(QMessageBox.Warning if err else QMessageBox.Information, 'Terminé', t, parent=self)
         if err:
@@ -603,6 +698,7 @@ class Fenetre(QMainWindow):
 
     def annuler(self):
         if self.fil:
+            QMessageBox.information(self, 'Annuler', 'Attendez la fin de la lecture du dossier.')
             return
         j = core.dernier_journal()
         if not j:
@@ -621,7 +717,7 @@ class Fenetre(QMainWindow):
 
     def exporter(self):
         if not self.modele.l:
-            QMessageBox.information(self, 'Exporter', 'Analysez d’abord un dossier.')
+            QMessageBox.information(self, 'Exporter', 'Ouvrez d’abord un dossier.')
             return
         p, _ = QFileDialog.getSaveFileName(self, 'Exporter', os.path.expanduser('~/dates.csv'), 'CSV (*.csv)')
         if not p:
