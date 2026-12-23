@@ -26,6 +26,7 @@ VIDEOS = {'.mp4', '.mov', '.mts', '.m2ts', '.3gp', '.avi', '.mkv', '.m4v', '.mpg
 ANOMALIES = {
     'NOM': (3, 'Nom ≠ prise de vue'),
     'DOSSIER': (3, 'Dossier ≠ date'),
+    'VOISINS': (3, 'Date loin des photos voisines'),
     'IMPOSSIBLE': (3, 'Date impossible'),
     'SCAN': (2, 'Photo numérisée'),
     'SECONDAIRE': (2, 'Dates internes différentes'),
@@ -188,6 +189,7 @@ class Fichier:
     anomalies: dict = field(default_factory=dict)
     retenue: Moment = None
     source: str = ''
+    estimee: Moment = None           # date suggérée par les photos voisines
     manuelle: Moment = None          # date fixée par l'utilisateur
     nom_manuel: str = ''
     gps: tuple = None                # (latitude, longitude)
@@ -327,7 +329,8 @@ JOUR = dt.timedelta(days=1)
 def evaluer(f, utiliser_modif=False):
     """Remplit anomalies, date retenue et source."""
     f.du_nom, f.du_dossier = date_du_nom(f.nom), date_du_dossier(f.chemin, f.racine)
-    a = f.anomalies = {}
+    a, f.estimee = {}, None
+    f.anomalies = a
     p, demain = f.prise, dt.datetime.now() + JOUR
     fiable = p is not None
     nom_ok = False
@@ -383,6 +386,46 @@ def evaluer(f, utiliser_modif=False):
         f.retenue, f.source = Moment(f.modif), 'modification'
     else:
         f.retenue, f.source = None, ''
+
+
+RE_SERIE = re.compile(r'^(.*?)(\d{2,7})$')
+
+
+def _mediane(dates):
+    return sorted(dates)[len(dates) // 2]
+
+
+def voisinage(fichiers):
+    """Signale une photo dont la date détonne au milieu de sa série numérotée.
+
+    À appeler après `evaluer` sur tous les fichiers. Série : même dossier, même appareil, même préfixe.
+    """
+    series = {}
+    for f in fichiers:
+        if not f.media or not f.prise or f.du_nom or 'SCAN' in f.anomalies:
+            continue
+        m = RE_SERIE.match(os.path.splitext(f.nom)[0])
+        if m:
+            series.setdefault((f.dossier, f.appareil, m[1].lower(), f.video), []).append((int(m[2]), f.nom, f))
+    for l in series.values():
+        l = [x[2] for x in sorted(l, key=lambda x: x[:2])]
+        signales = []
+        for i, f in enumerate(l):
+            avant, apres = l[max(0, i - 3):i], l[i + 1:i + 4]
+            if len(avant) < 2 or len(apres) < 2 or (f.du_dossier and 'DOSSIER' not in f.anomalies):
+                continue
+            med = _mediane([x.prise for x in avant + apres])
+            a, b = ([x for x in c if abs(x.prise - med) <= 15 * JOUR] for c in (avant, apres))
+            if len(a) >= 2 and len(b) >= 2 and all(abs(x.prise - f.prise) > 30 * JOUR for x in a + b):
+                signales.append((f, med, a[-1].prise, b[0].prise))
+        for f, med, x, y in signales:
+            f.anomalies['VOISINS'] = (f'Prise de vue : {f.prise:%d/%m/%Y} ; photos voisines : vers le {med:%d/%m/%Y}')
+            if x.date() == y.date():
+                f.estimee = Moment(x + abs(y - x) / 2 if x <= y else x, 'jour')
+            elif (x.year, x.month) == (y.year, y.month):
+                f.estimee = Moment(x, 'mois')
+            if not f.manuelle:
+                f.retenue, f.source = (f.du_nom, 'nom du fichier') if f.du_nom else (None, '')
 
 
 # ---------------------------------------------------------------- noms

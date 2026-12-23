@@ -122,6 +122,12 @@ class Accueil(QScrollArea):
         d.addWidget(self.sous)
         haut.addLayout(g, 1)
         haut.addLayout(d)
+        self.bilan = QPushButton('Faire le bilan du dossier')
+        self.bilan.setObjectName('principal')
+        self.bilan.setToolTip('Compte les dates douteuses, les doublons et les fichiers abîmés')
+        self.bilan.setCursor(Qt.PointingHandCursor)
+        self.bilan.setMinimumHeight(48)
+        self.bilan.clicked.connect(lambda: self.tache.emit('bilan'))
         grille = QGridLayout()
         grille.setSpacing(14)
         self.boutons = {}
@@ -134,7 +140,10 @@ class Accueil(QScrollArea):
         l.setContentsMargins(26, 18, 26, 18)
         l.setSpacing(16)
         l.addLayout(haut)
-        l.addWidget(self.message)
+        m = QHBoxLayout()
+        m.addWidget(self.message, 1)
+        m.addWidget(self.bilan)
+        l.addLayout(m)
         l.addLayout(grille, 1)
         self.setWidget(w)
 
@@ -144,5 +153,5 @@ class Accueil(QScrollArea):
         self.chemin.setText(chemin)
 
     def occupe(self, oui):
-        for b in (*self.boutons.values(), self.changer, self.sous):
+        for b in (*self.boutons.values(), self.bilan, self.changer, self.sous):
             b.setEnabled(not oui)

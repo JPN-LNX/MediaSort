@@ -1,12 +1,13 @@
 """MediaSort - repérer les fichiers abîmés. Ne modifie rien."""
 import os
+import re
 import shutil
 import subprocess
 import warnings
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
 
-from . import core
+from . import core, heic
 
 try:
     from PIL import Image
@@ -18,6 +19,9 @@ OK, ABIME, DOUTE, INCONNU = 'ok', 'abime', 'doute', 'inconnu'
 ARCHIVES = {'.zip', '.docx', '.xlsx', '.pptx', '.odt', '.ods', '.odp', '.epub', '.jar', '.cbz'}
 AUDIOS = {'.mp3', '.m4a', '.flac', '.ogg', '.opus', '.wav', '.wma', '.aac'}
 VERIFIABLES = core.PHOTOS | core.VIDEOS | ARCHIVES | AUDIOS | {'.pdf'}
+OUVERTES_ICI = {'.jpg', '.jpeg', '.png', '.gif', '.bmp', '.webp', '.tif', '.tiff'}
+BRUTS = core.PHOTOS - OUVERTES_ICI - {'.heic', '.heif'}
+BROUILLEE = 'Une partie de l’image est brouillée'
 SIGNATURES = (b'\xff\xd8\xff', b'\x89PNG', b'GIF8', b'BM', b'II*\0', b'MM\0*')
 
 
@@ -37,22 +41,69 @@ def _jpeg_termine(p):
     return False
 
 
+def _programme(nom):
+    """Debian range parfois les outils de LibRaw hors du chemin habituel."""
+    return shutil.which(nom) or shutil.which(nom, path='/usr/lib/libraw')
+
+
+def _jpeg_brouille(p):
+    """Décode tout le JPEG et écoute les avertissements de la bibliothèque."""
+    prog = _programme('djpeg')
+    if not prog:
+        return OK, ''
+    r = subprocess.run([prog, '-fast', '-scale', '1/8', '-outfile', os.devnull, p], stdout=subprocess.DEVNULL,
+                       stderr=subprocess.PIPE, timeout=600)
+    t = r.stderr.decode('utf-8', 'replace')
+    if 'bad Huffman code' in t or 'premature end' in t:
+        return ABIME, BROUILLEE
+    # certains appareils laissent quelques octets inutiles juste avant la fin
+    trop = [int(n) for n, m in re.findall(r'(\d+) extraneous bytes before marker 0x(\w\w)', t)
+            if m != 'd9' or int(n) > 16]
+    return (DOUTE, 'Une partie de l’image est peut-être brouillée') if trop else (OK, '')
+
+
+def _heic(p):
+    if not shutil.which('ffmpeg'):
+        return INCONNU, 'Le programme ffmpeg est absent'
+    try:
+        return (DOUTE, 'Une partie de l’image est peut-être brouillée') if heic.verifier(p) else (OK, '')
+    except heic.Incomplet:
+        return ABIME, 'Image incomplète : la fin du fichier manque'
+    except heic.NonGere:
+        return INCONNU, 'Variante non prise en charge'
+
+
+def _brut(p):
+    prog = _programme('dcraw_emu')
+    if not prog:
+        return INCONNU, 'Le programme libraw-bin est absent'
+    # « -Z - » : le résultat part vers la sortie, ignorée ; rien n'est écrit à côté de la photo
+    r = subprocess.run([prog, '-h', '-disinterp', '-Z', '-', p], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                       timeout=600)
+    t = r.stderr.decode('utf-8', 'replace')
+    if 'Unexpected end of file' in t:
+        return ABIME, 'Image incomplète : la fin du fichier manque'
+    if 'data corrupted' in t:
+        return ABIME, BROUILLEE
+    if r.returncode or 'Cannot' in t or 'Unsupported' in t:
+        return INCONNU, 'Modèle d’appareil non pris en charge'
+    return OK, ''
+
+
 def _photo(p):
     with open(p, 'rb') as f:
         debut = f.read(4096)
     if not any(debut):
         return ABIME, 'Le début du fichier est vide (rempli de zéros)'
+    ext = os.path.splitext(p)[1].lower()
+    if ext in BRUTS:
+        return _brut(p)
+    if debut[4:8] == b'ftyp':           # y compris un HEIC enregistré sous un nom en .jpg
+        return _heic(p)
     if Image is None:
         return INCONNU, 'Le module python3-pil est absent'
-    connu = debut.startswith(SIGNATURES) or debut[8:12] == b'WEBP'
-    if not connu:
-        if debut[4:8] == b'ftyp' or os.path.splitext(p)[1].lower() not in ('.jpg', '.jpeg', '.png', '.gif', '.bmp',
-                                                                               '.webp', '.tif', '.tiff'):
-            return INCONNU, 'Format non contrôlé'
+    if not (debut.startswith(SIGNATURES) or debut[8:12] == b'WEBP'):
         return ABIME, "Le contenu n'est pas celui d'une image"
-    if os.path.splitext(p)[1].lower() in core.PHOTOS - {'.jpg', '.jpeg', '.png', '.gif', '.bmp', '.webp', '.tif',
-                                                        '.tiff'}:
-        return INCONNU, 'Format brut non contrôlé'
     try:
         with warnings.catch_warnings():
             warnings.simplefilter('ignore')
@@ -70,6 +121,8 @@ def _photo(p):
         return ABIME, 'Image illisible'
     if genre in ('JPEG', 'MPO') and not _jpeg_termine(p):
         return ABIME, 'Image incomplète : la fin des données manque'
+    if genre in ('JPEG', 'MPO'):
+        return _jpeg_brouille(p)
     return OK, ''
 
 
@@ -161,7 +214,10 @@ def verifier(p, complet=False):
         if os.path.getsize(p) == 0:
             return ABIME, 'Fichier vide (0 octet)'
         if e in core.PHOTOS:
-            return _photo(p)
+            try:
+                return _photo(p)
+            except subprocess.TimeoutExpired:
+                return DOUTE, 'Contrôle trop long, abandonné'
         if e in core.VIDEOS or e in AUDIOS:
             return _film(p, complet)
         if e in ARCHIVES:
@@ -175,9 +231,9 @@ def verifier(p, complet=False):
     return INCONNU, 'Type de fichier non contrôlé'
 
 
-def chercher(racine, complet=False, progression=None, stop=None):
+def chercher(racine, complet=False, progression=None, stop=None, recursif=True):
     """Renvoie ([(chemin, état, explication)] sans les fichiers sains, nombre par état)."""
-    chemins, res = core.lister(racine, True, stop), []
+    chemins, res = core.lister(racine, recursif, stop), []
     compte = dict.fromkeys((OK, ABIME, DOUTE, INCONNU), 0)
 
     def un(p):

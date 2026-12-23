@@ -1,11 +1,11 @@
 Package: mediasort
-Version: 2.1
+Version: 2.2
 Architecture: all
 Maintainer: MediaSort <mediasort@localhost>
 Installed-Size: 2928
 Section: graphics
 Priority: optional
-Depends: python3 (>= 3.9), python3-pyqt5, python3-pil, libimage-exiftool-perl, ffmpeg, coreutils
+Depends: python3 (>= 3.9), python3-pyqt5, python3-pil, libimage-exiftool-perl, ffmpeg, libjpeg-turbo-progs, libraw-bin, coreutils
 Recommends: qt5-image-formats-plugins
 Conflicts: chronotri
 Replaces: chronotri

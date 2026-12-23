@@ -7,7 +7,7 @@ import hashlib
 import os
 import re
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from PyQt5.QtCore import QFile, QSize, Qt, QThread, QUrl, pyqtSignal
 from PyQt5.QtGui import QBrush, QColor, QDesktopServices, QImage, QImageReader
@@ -15,6 +15,12 @@ from PyQt5.QtWidgets import (QCheckBox, QComboBox, QDialog, QHBoxLayout, QLabel,
                              QSplitter, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from . import core
+
+try:
+    from PIL import Image, ImageFilter, ImageStat
+    Image.MAX_IMAGE_PIXELS = None
+except ImportError:
+    Image = None
 
 SEUIL = 12          # bits différents sur 256
 
@@ -39,6 +45,8 @@ def type_de(p):
 class Groupe:
     genre: str      # 'identiques' ou 'semblables'
     chemins: list   # le premier est celui qu'il est proposé de garder
+    raison: str = ''
+    details: dict = field(default_factory=dict)     # chemin -> (pixels, netteté)
 
 
 def _empreinte(p, partiel, stop=None):
@@ -133,6 +141,42 @@ def signature(p):
     return bits, (t.width() * t.height() if t.isValid() else 0), ratio
 
 
+def nettete(p):
+    """Variance du laplacien sur l'image ramenée à une même taille. 0 si inconnue."""
+    if Image is None:
+        return 0.0
+    try:
+        with Image.open(p) as im:
+            im.draft('L', (1024, 1024))
+            im = im.convert('L')
+            im.thumbnail((1024, 1024), Image.BILINEAR)
+            im = im.filter(ImageFilter.Kernel((3, 3), (0, 1, 0, 1, -4, 1, 0, 1, 0), 1, 128))
+            l, h = im.size
+            return ImageStat.Stat(im.crop((1, 1, l - 1, h - 1))).var[0]
+    except Exception:                   # Pillow lève des erreurs très variées sur un fichier abîmé
+        return 0.0
+
+
+def proposer(chemins, pixels=None):
+    """Classe des photos semblables : la meilleure d'abord. Renvoie un Groupe."""
+    d = {}
+    for p in chemins:
+        t = QImageReader(p).size()
+        d[p] = (pixels or {}).get(p) or (t.width() * t.height() if t.isValid() else 0), nettete(p)
+    grandes = [p for p in chemins if d[p][0] >= 0.9 * max(x[0] for x in d.values())]
+    nette = max(d[p][1] for p in grandes)
+    finales = [p for p in grandes if d[p][1] >= 0.9 * nette]
+    choix = max(finales, key=lambda p: (os.path.getsize(p) if os.path.exists(p) else 0, p))
+    if len(grandes) < len(chemins) and len(grandes) == 1:
+        raison = 'la plus grande'
+    elif len(finales) < len(grandes):
+        raison = 'la plus nette' if len(finales) == 1 else 'nette et peu compressée'
+    else:
+        raison = 'la moins compressée'
+    reste = sorted((p for p in chemins if p != choix), key=lambda p: (-d[p][0], -d[p][1], p))
+    return Groupe('semblables', [choix] + reste, raison, d)
+
+
 def semblables(chemins, deja=(), progression=None, stop=None):
     """Regroupe les photos proches. Chaque photo est comparée à la meilleure version du groupe."""
     exclus = {p for g in deja for p in g.chemins[1:]}
@@ -160,7 +204,16 @@ def semblables(chemins, deja=(), progression=None, stop=None):
                 break
         else:
             groupes.append((bits, ratio, [p]))
-    return [Groupe('semblables', l) for _, _, l in groupes if len(l) > 1]
+    pixels = {s[2]: s[0] for s in sig}
+    l = [l for _, _, l in groupes if len(l) > 1]
+    res = []
+    for i, x in enumerate(l):
+        if stop and stop():
+            return []
+        res.append(proposer(x, pixels))
+        if progression:
+            progression('Choix de la meilleure photo', i + 1, len(l))
+    return res
 
 
 # ---------------------------------------------------------------- retirer des fichiers
@@ -257,12 +310,13 @@ class Recherche(QThread):
 
 
 class Doublons(QDialog):
-    def __init__(self, racine, apercu, confirmer, parent=None):
+    def __init__(self, racine, apercu, confirmer, parent=None, groupes=None):
         super().__init__(parent)
         self.setWindowTitle('Doublons')
         self.setWindowFlag(Qt.WindowMaximizeButtonHint)
         self.resize(1150, 720)
-        self.racine, self.confirmer, self.fil, self.modifie = racine, confirmer, None, False
+        self.racine, self.confirmer, self.fil, self.modifie, self.arrete = racine, confirmer, None, False, False
+        self.prets = groupes            # résultat déjà connu, venu du bilan
         t = QLabel(f'Recherche dans {racine} et tous ses sous-dossiers, sauf les fichiers cachés et les fichiers vides.')
         t.setTextFormat(Qt.PlainText)
         t.setWordWrap(True)
@@ -302,6 +356,10 @@ class Doublons(QDialog):
                                'Les « autres fichiers » (programmes, réglages…) ne sont jamais cochés d’office :\n'
                                'un logiciel peut avoir besoin de chacune de ses copies.')
         self.b_tout.clicked.connect(lambda: self.tout(True))
+        self.b_comparer = QPushButton('Comparer côte à côte…')
+        self.b_comparer.setToolTip('Voir en grand les photos du groupe et choisir celle à garder')
+        self.b_comparer.setAutoDefault(False)
+        self.b_comparer.clicked.connect(self.comparer)
         b0 = QPushButton('Tout décocher')
         b0.clicked.connect(lambda: self.tout(False))
         self.b_suppr = QPushButton('Supprimer définitivement…')
@@ -321,6 +379,7 @@ class Doublons(QDialog):
         h.addWidget(self.b_go)
         b.addWidget(self.b_tout)
         b.addWidget(b0)
+        b.addWidget(self.b_comparer)
         b.addStretch(1)
         b.addWidget(self.b_suppr)
         b.addWidget(self.b_jeter)
@@ -332,6 +391,8 @@ class Doublons(QDialog):
         l.addWidget(self.barre)
         l.addLayout(b)
         self.compter()
+        if groupes is not None:
+            self.presenter(groupes)
 
     def chercher(self):
         if self.fil:
@@ -366,13 +427,16 @@ class Doublons(QDialog):
         self.b_go.setEnabled(True)
         if erreur:
             QMessageBox.critical(self, 'La recherche a échoué', erreur)
+        self.presenter(groupes, arret)
+
+    def presenter(self, groupes, arret=False):
         self.remplir(groupes)
         gi = [g for g in groupes if g.genre == 'identiques']
         n = sum(len(g.chemins) - 1 for g in gi)
         t = (f'{n} copie(s) identique(s), soit {taille(sum(poids(g.chemins[1:]) for g in gi))} à libérer.'
              if n else 'Aucune copie identique.')
         if len(groupes) > len(gi):
-            t += f" {len(groupes) - len(gi)} groupe(s) de photos semblables, à vérifier à l'œil."
+            t += f" {len(groupes) - len(gi)} groupe(s) de photos semblables : cliquez sur « Comparer côte à côte »."
         if any(type_de(g.chemins[0]) == AUTRES for g in gi):
             t += ' Les « autres fichiers » sont à cocher un par un : un logiciel peut en avoir besoin.'
         self.etat.setText('Recherche interrompue.' if arret else t)
@@ -396,7 +460,7 @@ class Doublons(QDialog):
                     continue
                 d = QImageReader(p).size() if os.path.splitext(p)[1].lower() in core.PHOTOS else QSize()
                 rel = os.path.relpath(os.path.dirname(p), self.racine)
-                x = QTreeWidgetItem([os.path.basename(p) + ('   (proposé à garder)' if i == 0 else ''),
+                x = QTreeWidgetItem([os.path.basename(p) + ('' if i else f'   (proposée : {g.raison})' if g.raison else '   (proposé à garder)'),
                                      '' if rel == '.' else rel, type_de(p), taille(s.st_size),
                                      f'{d.width()} × {d.height()}' if d.isValid() else '',
                                      core.dt.datetime.fromtimestamp(s.st_mtime).strftime('%d/%m/%Y %H:%M')])
@@ -443,6 +507,7 @@ class Doublons(QDialog):
         self.b_jeter.setText(f'Mettre à la corbeille ({n})' if n else 'Mettre à la corbeille')
         self.b_jeter.setEnabled(n > 0)
         self.b_suppr.setEnabled(n > 0)
+        self.b_comparer.setEnabled(any(h.data(0, Qt.UserRole).genre == 'semblables' for h in self.groupes()))
 
     def montrer(self, x, *_):
         e = self.enfants(x.parent() or x) if x else []
@@ -454,6 +519,26 @@ class Doublons(QDialog):
             p = i.data(0, Qt.UserRole)
             a.montrer(p)
             l.setText(f'{t} : {os.path.basename(p)}')
+
+    def comparer(self):
+        """Passe en revue les groupes de photos semblables, à partir de celui qui est sélectionné."""
+        from .comparer import Comparer
+        l = [h for h in self.groupes() if h.data(0, Qt.UserRole).genre == 'semblables']
+        x = self.arbre.currentItem()
+        x = x and (x.parent() or x)
+        d = Comparer([h.data(0, Qt.UserRole) for h in l], next((i for i, h in enumerate(l) if h is x), 0), self)
+        d.exec_()
+        for h, jeter in zip(l, d.a_jeter):
+            if jeter is None:
+                continue                # groupe non examiné : on n'y touche pas
+            self.arbre.blockSignals(True)
+            for e in self.enfants(h):
+                e.setCheckState(0, Qt.Checked if e.data(0, Qt.UserRole) in jeter else Qt.Unchecked)
+            self.arbre.blockSignals(False)
+        self.compter()
+        if any(d.a_jeter):
+            self.etat.setText('Vos choix sont cochés. Rien n’est encore supprimé : cliquez sur « Mettre à la '
+                              'corbeille » pour terminer.')
 
     def retirer(self, definitif):
         l = [x.data(0, Qt.UserRole) for x in self.coches()]

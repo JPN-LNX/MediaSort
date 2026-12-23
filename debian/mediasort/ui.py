@@ -15,7 +15,7 @@ from PyQt5.QtWidgets import (QAbstractItemView, QAction, QApplication, QCheckBox
 from . import core, doublons, outils
 from .accueil import Accueil
 
-VERSION = '2.1'
+VERSION = '2.2'
 COLS = ['', 'Nom actuel', 'Prise de vue', 'Date du nom', 'Modification', 'Création', 'Problème de date', 'Nouveau nom',
         'Date retenue', 'Dossier', 'Lieu']
 C_COCHE, C_NOM, C_PRISE, C_DNOM, C_MODIF, C_CREA, C_ANO, C_NOUV, C_RET, C_DOS, C_LIEU = range(11)
@@ -218,7 +218,8 @@ class DialogueDate(QDialog):
         super().__init__(parent)
         self.setWindowTitle('Corriger la date retenue')
         self.f = sorted(fichiers, key=lambda f: (f.prise or f.modif, f.nom))
-        d = self.f[0].retenue.d if self.f[0].retenue else self.f[0].prise or self.f[0].modif
+        x = self.f[0]
+        d = x.retenue.d if x.retenue else x.estimee.d if x.estimee else x.prise or x.modif
         self.edit = QDateTimeEdit(QDateTime(d.year, d.month, d.day, d.hour, d.minute, d.second))
         self.edit.setDisplayFormat('dd/MM/yyyy HH:mm:ss')
         self.edit.setCalendarPopup(True)
@@ -226,10 +227,14 @@ class DialogueDate(QDialog):
         self.decaler.setChecked(all(f.prise for f in self.f))
         self.decaler.setEnabled(all(f.prise for f in self.f))
         self.jour = QCheckBox("L'heure est inconnue : n'utiliser que le jour")
+        self.jour.setChecked(bool(x.estimee and not x.retenue))
+        self.decaler.setEnabled(self.decaler.isEnabled() and not self.jour.isChecked())
         self.jour.toggled.connect(lambda b: self.decaler.setEnabled(not b and all(f.prise for f in self.f)))
         t = QLabel(f"{len(self.f)} fichier(s). Première photo : <b>{self.f[0].nom}</b><br>"
                    "Indiquez sa vraie date. Elle servira au nouveau nom et au rangement. Pour l'inscrire aussi dans "
                    "les photos, cliquez ensuite sur « Inscrire les dates dans les fichiers… ».")
+        if x.estimee and not x.retenue:
+            t.setText(t.text() + f"<br>Suggestion d’après les photos voisines : <b>{x.estimee.texte()}</b>.")
         t.setWordWrap(True)
         b = QDialogButtonBox(QDialogButtonBox.Cancel)
         b.addButton('Utiliser cette date', QDialogButtonBox.AcceptRole)
@@ -305,6 +310,7 @@ class Fenetre(QMainWindow):
         self.reglages = QSettings('mediasort', 'mediasort')
         self.racine, self.fil, self.suite = '', None, ''
         self.mode, self.frais, self.apres = 'accueil', False, None     # frais : la liste correspond au dossier
+        self.dernier_bilan = None
 
         # explorateur
         self.fs = QFileSystemModel()
@@ -532,6 +538,7 @@ class Fenetre(QMainWindow):
             self.action(m, 'Supprimer définitivement la sélection…', lambda: self.retirer(True), 'Shift+Del')]
         m.addSeparator()
         for titre, c, touche in (
+                ('Faire le bilan du dossier…', 'bilan', 'Ctrl+B'),
                 ('Trouver les doublons…', 'doublons', 'Ctrl+D'), ('Ranger par date…', 'ranger', 'Ctrl+R'),
                 ('Voir sur une carte…', 'carte', 'Ctrl+M'), ('Vérifier une sauvegarde…', 'sauvegarde', None),
                 ('Fichiers abîmés…', 'abimes', None)):
@@ -608,6 +615,8 @@ class Fenetre(QMainWindow):
     def lancer(self, tache):
         if self.fil:
             return
+        if tache == 'bilan':
+            return self.avec_liste(self.faire_bilan)
         direct = {'doublons': self.chercher_doublons, 'sauvegarde': self.sauvegarde, 'abimes': self.abimes}
         if tache in direct:
             direct[tache]()
@@ -624,7 +633,7 @@ class Fenetre(QMainWindow):
 
     def perimer(self):
         """Le contenu du dossier a changé : relire maintenant si la liste est à l'écran, sinon plus tard."""
-        self.frais = False
+        self.frais, self.dernier_bilan = False, None
         if self.mode != 'accueil':
             self.analyser()
         else:
@@ -799,6 +808,8 @@ class Fenetre(QMainWindow):
         self.modele.rafraichir()
 
     def planifier(self, *_):
+        if not self.fil:
+            core.voisinage(self.modele.l)
         core.planifier(self.modele.l, self.motif.currentText())
         for f in self.modele.l:
             f.coche = f.coche and bool(f.nouveau)
@@ -889,6 +900,7 @@ class Fenetre(QMainWindow):
             n, err = 0, [f'Journal impossible à écrire, rien n’a été renommé : {e}']
         finally:
             QApplication.restoreOverrideCursor()
+        self.dernier_bilan = None
         self.reevaluer()
         self.maj()
         self.bilan(f'{n} fichier(s) renommé(s).', err)
@@ -915,14 +927,46 @@ class Fenetre(QMainWindow):
                                                     else 'mis à la corbeille.'))
         doublons.signaler(self, err)
 
-    def chercher_doublons(self):
+    def chercher_doublons(self, groupes=None):
         if not self.racine:
-            return
-        d = doublons.Doublons(self.racine, Apercu, confirmer, self)
-        d.chercher()                    # la recherche part toute seule
+            return False
+        d = doublons.Doublons(self.racine, Apercu, confirmer, self, groupes)
+        if groupes is None:
+            d.chercher()                # la recherche part toute seule
         d.exec_()
         if d.modifie:
             self.perimer()
+        return d.modifie
+
+    def faire_bilan(self):
+        """Montre le bilan, ouvre l'outil choisi, puis revient au bilan."""
+        from .bilan import Bilan
+        while True:
+            douteuses, fausses = (sum(f.gravite >= g for f in self.modele.l) for g in (2, 3))
+            d = Bilan(self.racine, self.sous.isChecked(), douteuses, fausses, len(self.modele.l), self.dernier_bilan, self)
+            d.exec_()
+            self.dernier_bilan = garde = d.resultat
+            if d.choix == 'dates':
+                return self.aller('dates')
+            if d.choix == 'doublons':
+                self.chercher_doublons(garde.groupes)
+            elif d.choix == 'abimes':
+                self.abimes((garde.abimes, garde.compte))
+            else:
+                return
+            if self.frais:
+                self.dernier_bilan = garde
+            else:                       # des fichiers ont été retirés : relire, puis revenir au bilan
+                self.dernier_bilan = garde.sans_les_retires()
+                return self.revenir_au_bilan()
+
+    def revenir_au_bilan(self):
+        garde = self.dernier_bilan
+
+        def suite():
+            self.dernier_bilan = garde
+            self.faire_bilan()
+        self.avec_liste(suite)
 
     def pret(self):
         if self.fil or not self.modele.l:
@@ -935,6 +979,7 @@ class Fenetre(QMainWindow):
         if self.pret():
             d = outils.EcrireDates(self.selection(), self.affichees(), confirmer, self)
             if d.exec_():
+                self.dernier_bilan = None       # le contenu des fichiers a changé
                 self.reevaluer()
                 self.maj()
                 self.bilan(d.resume, d.erreurs)
@@ -967,9 +1012,9 @@ class Fenetre(QMainWindow):
     def sauvegarde(self):
         outils.Sauvegarde(self.racine, self).exec_()
 
-    def abimes(self):
+    def abimes(self, resultat=None):
         if self.racine:
-            d = outils.Abimes(self.racine, Apercu, confirmer, self)
+            d = outils.Abimes(self.racine, Apercu, confirmer, self, resultat)
             d.exec_()
             if d.modifie:
                 self.perimer()
@@ -1037,6 +1082,8 @@ class Fenetre(QMainWindow):
             '<i>Nom ≠ prise de vue</i> : le nom donne une autre date que l’appareil, souvent après une retouche.<br>'
             '<i>Dossier ≠ date</i> : le dossier s’appelle « août 2004 » mais la photo dit janvier. '
             'L’horloge de l’appareil était sans doute déréglée. Sélectionnez les photos puis « Indiquer la vraie date… ».<br>'
+            '<i>Date loin des photos voisines</i> : dans une série numérotée, cette photo a une date très différente '
+            'de celles qui la précèdent et la suivent.<br>'
             '<i>Date impossible</i> : date future ou antérieure à 1990.</p>'
             '<p><b>Orange : à vérifier</b><br>'
             '<i>Photo numérisée</i> : la date est celle du scan.<br>'

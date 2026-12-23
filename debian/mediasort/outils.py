@@ -405,7 +405,7 @@ def ouvrir(x, *_):
 
 
 class Abimes(QDialog):
-    def __init__(self, racine, apercu, confirmer, parent=None):
+    def __init__(self, racine, apercu, confirmer, parent=None, resultat=None):
         super().__init__(parent)
         self.setWindowTitle('Fichiers abîmés')
         self.setWindowFlag(Qt.WindowMaximizeButtonHint)
@@ -436,6 +436,8 @@ class Abimes(QDialog):
         h, self.go = boutons(self, 'Contrôler', self.lancer)
         h.insertWidget(0, self.jeter)
         l.addLayout(h)
+        if resultat:
+            self.montrer(*resultat, False)
 
     def lancer(self):
         arret, c = [False], self.complet.isChecked()
@@ -448,7 +450,9 @@ class Abimes(QDialog):
         if e:
             QMessageBox.critical(self, 'Le contrôle a échoué', e)
             return
-        l, n = r
+        self.montrer(*r, arret[0])
+
+    def montrer(self, l, n, arret):
         self.arbre.clear()
         for p, etat, t in l:
             rel = os.path.relpath(os.path.dirname(p), self.racine)
@@ -457,7 +461,7 @@ class Abimes(QDialog):
             x.setBackground(2, QBrush(ROUGE if etat == abimes.ABIME else ORANGE))
             x.setData(0, Qt.UserRole, p)
             self.arbre.addTopLevelItem(x)
-        t = 'Contrôle interrompu. ' if arret[0] else ''
+        t = 'Contrôle interrompu. ' if arret else ''
         t += (f'{n["ok"]} fichier(s) en bon état, {n["abime"]} abîmé(s), {n["doute"]} à vérifier, '
               f'{n["inconnu"]} non contrôlé(s) car leur format ne le permet pas.')
         if l:
