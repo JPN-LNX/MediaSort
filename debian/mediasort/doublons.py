@@ -23,6 +23,8 @@ except ImportError:
     Image = None
 
 SEUIL = 12          # bits différents sur 256
+SEUIL_RAFALE = 72   # même scène, mais le sujet bouge (deux photos sans rapport : environ 128)
+ECART_RAFALE = 10   # secondes entre deux photos d'une rafale
 
 TYPES = {
     'Photos': core.PHOTOS,
@@ -185,6 +187,50 @@ def proposer(chemins, pixels=None):
     return Groupe('semblables', [choix] + reste, raison, d, abimees)
 
 
+def rafales(sig, progression=None, stop=None):
+    """Paires de photos prises par le même appareil à quelques secondes d'écart, et montrant la même scène."""
+    par_appareil, chemins, vues = defaultdict(list), [s[2] for s in sig], {s[2]: s for s in sig}
+    for i in range(0, len(chemins), 100):
+        if stop and stop():
+            return []
+        lot = chemins[i:i + 100]
+        meta = core.lire_exif(lot)
+        for p in lot:
+            x = meta.get(p, {})
+            d = core.lire_date_exif(x.get('DateTimeOriginal') or x.get('CreateDate'))
+            if d:
+                par_appareil[os.path.dirname(p), x.get('Make'), x.get('Model')].append((d, p))
+        if progression:
+            progression('Recherche des rafales', min(i + 100, len(chemins)), len(chemins))
+    paires = []
+    for l in par_appareil.values():
+        l.sort()
+        for (d1, p), (d2, q) in zip(l, l[1:]):
+            a, b = vues[p], vues[q]
+            if ((d2 - d1).total_seconds() <= ECART_RAFALE and abs(a[4] - b[4]) < 0.04
+                    and bin(a[3] ^ b[3]).count('1') <= SEUIL_RAFALE):
+                paires.append((p, q))
+    return paires
+
+
+def reunir(groupes, paires):
+    """Fusionne les groupes reliés par une paire."""
+    chef = {p: p for g in groupes for p in g}
+
+    def tete(p):
+        while chef[p] != p:
+            chef[p] = chef[chef[p]]
+            p = chef[p]
+        return p
+    for a, b in [(g[0], p) for g in groupes for p in g[1:]] + paires:
+        chef[tete(b)] = tete(a)
+    res = defaultdict(list)
+    for g in groupes:
+        for p in g:
+            res[tete(p)].append(p)
+    return list(res.values())
+
+
 def semblables(chemins, deja=(), progression=None, stop=None):
     """Regroupe les photos proches. Chaque photo est comparée à la meilleure version du groupe."""
     exclus = {p for g in deja for p in g.chemins[1:]}
@@ -213,7 +259,8 @@ def semblables(chemins, deja=(), progression=None, stop=None):
         else:
             groupes.append((bits, ratio, [p]))
     pixels = {s[2]: s[0] for s in sig}
-    l = [l for _, _, l in groupes if len(l) > 1]
+    tous = reunir([l for _, _, l in groupes], rafales(sig, progression, stop))
+    l = [l for l in tous if len(l) > 1]
     res = []
     for i, x in enumerate(l):
         if stop and stop():

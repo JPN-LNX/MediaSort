@@ -257,7 +257,7 @@ TAGS = ['DateTimeOriginal', 'CreationDate', 'CreateDate', 'MediaCreateDate', 'Ma
         'Composite:GPSLatitude#', 'Composite:GPSLongitude#']
 
 
-def _exif(chemins):
+def lire_exif(chemins):
     with tempfile.NamedTemporaryFile('wb', suffix='.args') as f:
         f.write(b'\n'.join(os.fsencode(c) for c in chemins) + b'\n')
         f.flush()
@@ -288,7 +288,7 @@ def analyser(racine, recursif=True, progression=None, stop=None, recu=None, lot=
 
 
 def lire(chemins, racine):
-    meta, nes, res = _exif(chemins), _creations(chemins), []
+    meta, nes, res = lire_exif(chemins), _creations(chemins), []
     for c in chemins:
         try:
             st = os.stat(c)
