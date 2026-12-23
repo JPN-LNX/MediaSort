@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=MediaSort
+GenericName=Tri de photos, vidéos et fichiers
+Comment=Vérifier les dates, renommer, ranger, trouver les doublons et contrôler une sauvegarde
+Exec=mediasort %f
+Icon=mediasort
+Terminal=false
+Categories=Graphics;Photography;
+MimeType=inode/directory;
+Keywords=photo;vidéo;date;renommer;doublons;ranger;sauvegarde;carte;EXIF;

@@ -1,4 +1,4 @@
-"""ChronoTri - interface graphique (PyQt5)."""
+"""MediaSort - interface graphique (PyQt5)."""
 import csv
 import os
 import shutil
@@ -10,14 +10,14 @@ from PyQt5.QtGui import QColor, QDesktopServices, QIcon, QImageReader, QPixmap
 from PyQt5.QtWidgets import (QAbstractItemView, QAction, QApplication, QCheckBox, QComboBox, QDateTimeEdit, QDialog,
                              QDialogButtonBox, QFileDialog, QFileSystemModel, QFormLayout, QHBoxLayout, QHeaderView,
                              QLabel, QLineEdit, QMainWindow, QMenu, QMessageBox, QProgressBar, QPushButton,
-                             QSplitter, QTableView, QTreeView, QVBoxLayout, QWidget)
+                             QSplitter, QTableView, QToolBar, QTreeView, QVBoxLayout, QWidget)
 
-from . import core, doublons
+from . import core, doublons, outils
 
-VERSION = '1.1'
+VERSION = '2.0'
 COLS = ['', 'Nom actuel', 'Prise de vue', 'Date du nom', 'Modification', 'Création', 'Incohérences', 'Nouveau nom',
-        'Date retenue', 'Dossier']
-C_COCHE, C_NOM, C_PRISE, C_DNOM, C_MODIF, C_CREA, C_ANO, C_NOUV, C_RET, C_DOS = range(10)
+        'Date retenue', 'Dossier', 'Lieu']
+C_COCHE, C_NOM, C_PRISE, C_DNOM, C_MODIF, C_CREA, C_ANO, C_NOUV, C_RET, C_DOS, C_LIEU = range(11)
 COULEURS = {3: QColor(214, 69, 65, 60), 2: QColor(230, 160, 40, 55), 1: QColor(120, 130, 145, 40)}
 AIDES = {
     C_PRISE: "Date enregistrée par l'appareil dans la photo ou la vidéo",
@@ -26,6 +26,7 @@ AIDES = {
     C_CREA: "Sous Linux : date d'arrivée du fichier sur ce disque. Elle change à chaque copie ;\n"
             "elle est affichée pour information et ne sert pas à détecter les incohérences.",
     C_NOUV: 'Double-cliquez pour modifier un nom à la main',
+    C_LIEU: 'Ville la plus proche de la position GPS enregistrée dans la photo (approximatif)',
     C_RET: 'Date utilisée pour le nouveau nom, et sa provenance',
 }
 
@@ -110,7 +111,8 @@ class Modele(QAbstractTableModel):
                     C_DNOM: str(f.du_nom.d if f.du_nom else '9'), C_MODIF: str(f.modif or '9'),
                     C_CREA: str(f.creation or '9'), C_ANO: str(9 - f.gravite) + ','.join(f.anomalies),
                     C_NOUV: (f.nouveau or '\uffff').lower(), C_RET: str(f.retenue.d if f.retenue else '9'),
-                    C_DOS: f.dossier.lower()}[c]
+                    C_DOS: f.dossier.lower(),
+                    C_LIEU: (f.pays + f.ville or '\uffff').lower()}[c]
         if role in (Qt.DisplayRole, Qt.EditRole):
             if c == C_NOM:
                 return f.nom
@@ -131,6 +133,8 @@ class Modele(QAbstractTableModel):
             if c == C_DOS:
                 r = os.path.relpath(f.dossier, self.racine)
                 return '' if r == '.' else r
+            if c == C_LIEU:
+                return f.lieu or ('Position GPS' if f.gps else '')
         if role == Qt.BackgroundRole and c == C_ANO and f.gravite:
             return COULEURS[f.gravite]
         if role == Qt.ToolTipRole:
@@ -165,7 +169,7 @@ class Modele(QAbstractTableModel):
 class Filtre(QSortFilterProxyModel):
     def __init__(self):
         super().__init__()
-        self.code, self.texte = '', ''
+        self.code, self.texte, self.carte = '', '', set()
         self.setSortRole(Qt.UserRole)
 
     def regler(self, code, texte):
@@ -174,10 +178,10 @@ class Filtre(QSortFilterProxyModel):
 
     def filterAcceptsRow(self, r, p):
         f = self.sourceModel().l[r]
-        if self.texte and self.texte not in f.chemin.lower():
+        if self.texte and self.texte not in (f.chemin + ' ' + f.lieu).lower():
             return False
         return {'': True, '*': bool(f.anomalies), '!': f.gravite >= 2, 'R': bool(f.nouveau),
-                'C': f.coche}.get(self.code, self.code in f.anomalies)
+                'C': f.coche, 'P': bool(f.gps), 'G': f.chemin in self.carte}.get(self.code, self.code in f.anomalies)
 
 
 class DialogueDate(QDialog):
@@ -197,8 +201,8 @@ class DialogueDate(QDialog):
         self.jour = QCheckBox("L'heure est inconnue : n'utiliser que le jour")
         self.jour.toggled.connect(lambda b: self.decaler.setEnabled(not b and all(f.prise for f in self.f)))
         t = QLabel(f"{len(self.f)} fichier(s). Première photo : <b>{self.f[0].nom}</b><br>"
-                   "Indiquez sa vraie date. Seul le nouveau nom en tiendra compte ;"
-                   " les données internes des photos ne changent pas.")
+                   "Indiquez sa vraie date. Elle servira au nouveau nom et au rangement. Pour l'inscrire aussi dans "
+                   "les photos, cliquez ensuite sur « Écrire les dates… ».")
         t.setWordWrap(True)
         b = QDialogButtonBox(QDialogButtonBox.Cancel)
         b.addButton('Utiliser cette date', QDialogButtonBox.AcceptRole)
@@ -225,6 +229,7 @@ class Apercu(QLabel):
         super().__init__()
         self.setAlignment(Qt.AlignCenter)
         self.setMinimumSize(QSize(240, 200))
+        self.setTextFormat(Qt.PlainText)
         self.pix = None
 
     def montrer(self, chemin):
@@ -235,8 +240,26 @@ class Apercu(QLabel):
             r.setScaledSize(t.scaled(900, 900, Qt.KeepAspectRatio) if max(t.width(), t.height()) > 900 else t)
         im = r.read()
         self.pix = None if im.isNull() else QPixmap.fromImage(im)
-        self.setText('' if self.pix else "Pas d'aperçu.\nDouble-cliquez sur le nom pour ouvrir le fichier.")
+        texte = '' if self.pix else self.debut_texte(chemin)
+        self.setAlignment(Qt.AlignLeft | Qt.AlignTop if texte else Qt.AlignCenter)
+        self.setText('' if self.pix else texte or "Pas d'aperçu.\nDouble-cliquez sur le nom pour ouvrir le fichier.")
         self.ajuster()
+
+    @staticmethod
+    def debut_texte(chemin):
+        """Premières lignes d'un fichier texte, sinon rien."""
+        try:
+            with open(chemin, 'rb') as f:
+                b = f.read(1500)
+        except OSError:
+            return ''
+        if not b or b'\0' in b:
+            return ''
+        try:
+            t = b.decode('utf-8', 'strict' if len(b) < 1500 else 'ignore')
+        except UnicodeDecodeError:
+            return ''
+        return '\n'.join(l[:60] for l in t.splitlines()[:18])
 
     def ajuster(self):
         if self.pix:
@@ -249,9 +272,9 @@ class Apercu(QLabel):
 class Fenetre(QMainWindow):
     def __init__(self, depart=None):
         super().__init__()
-        self.setWindowTitle('ChronoTri')
+        self.setWindowTitle('MediaSort')
         self.resize(1400, 800)
-        self.reglages = QSettings('chronotri', 'chronotri')
+        self.reglages = QSettings('mediasort', 'mediasort')
         self.racine, self.fil, self.suite = '', None, ''
 
         # explorateur
@@ -278,22 +301,20 @@ class Fenetre(QMainWindow):
         haut = QHBoxLayout()
         b = QPushButton('Dossier parent')
         b.clicked.connect(lambda: self.choisir(os.path.dirname(self.adresse.text())))
-        self.b_doublons = QPushButton('Doublons…')
-        self.b_doublons.setToolTip('Chercher les doublons dans ce dossier et ses sous-dossiers')
-        self.b_doublons.clicked.connect(self.chercher_doublons)
-        for w in (b, self.adresse, self.sous, self.b_analyse, self.b_doublons):
+        for w in (b, self.adresse, self.sous, self.b_analyse):
             haut.addWidget(w)
 
         # filtres
         self.choix = QComboBox()
         for t, c in [('Tous les fichiers', ''), ('Incohérences importantes', '!'), ('Toutes les incohérences', '*'),
-                     ('À renommer', 'R'), ('Cochés', 'C')]:
+                     ('À renommer', 'R'), ('Cochés', 'C'), ('Avec une position GPS', 'P'),
+                     ('Choisies sur la carte', 'G')]:
             self.choix.addItem(t, c)
-        self.choix.insertSeparator(5)
+        self.choix.insertSeparator(7)
         for c, (_, t) in core.ANOMALIES.items():
             self.choix.addItem(t, c)
         self.cherche = QLineEdit()
-        self.cherche.setPlaceholderText('Rechercher un nom ou un dossier')
+        self.cherche.setPlaceholderText('Rechercher un nom, un dossier ou un lieu')
         self.cherche.setClearButtonEnabled(True)
         self.choix.currentIndexChanged.connect(self.filtrer)
         self.cherche.textChanged.connect(self.filtrer)
@@ -319,7 +340,7 @@ class Fenetre(QMainWindow):
         self.table.setAlternatingRowColors(True)
         h = self.table.horizontalHeader()
         h.setSectionResizeMode(QHeaderView.Interactive)
-        for c, w in enumerate((30, 230, 145, 145, 145, 145, 210, 260, 230, 200)):
+        for c, w in enumerate((30, 230, 145, 145, 145, 145, 210, 260, 230, 200, 170)):
             self.table.setColumnWidth(c, w)
         # l'essentiel d'abord : incohérences et nouveau nom juste après le nom actuel
         h.moveSection(C_ANO, 2)
@@ -338,7 +359,7 @@ class Fenetre(QMainWindow):
         self.motif = QComboBox()
         self.motif.setEditable(True)
         self.motif.addItems([core.MODELE_DEFAUT, '{date}_{heure}', '{date}_{heure}_{dossier}',
-                             '{date}_{heure}_{original}', '{date}_{heure}_{appareil}'])
+                             '{date}_{heure}_{original}', '{date}_{heure}_{appareil}', '{date}_{heure}_{ville}'])
         self.motif.setToolTip('Champs disponibles : ' + ', '.join('{%s}' % c for c in core.CHAMPS))
         self.motif.editTextChanged.connect(self.planifier)
         self.repli = QCheckBox('À défaut, utiliser la date de modification')
@@ -406,12 +427,30 @@ class Fenetre(QMainWindow):
         m.addSeparator()
         self.action(m, 'Quitter', self.close, 'Ctrl+Q')
         m = self.menuBar().addMenu('Édition')
-        self.action(m, 'Annuler le dernier renommage…', self.annuler, 'Ctrl+Z')
+        self.action(m, 'Annuler la dernière action…', self.annuler, 'Ctrl+Z')
         m.addSeparator()
         self.action(m, 'Mettre la sélection à la corbeille…', lambda: self.retirer(False), 'Del')
         self.action(m, 'Supprimer définitivement la sélection…', lambda: self.retirer(True), 'Shift+Del')
         m = self.menuBar().addMenu('Outils')
-        self.action(m, 'Chercher les doublons…', self.chercher_doublons, 'Ctrl+D')
+        b = QToolBar('Outils')
+        b.setMovable(False)
+        b.setToolButtonStyle(Qt.ToolButtonTextOnly)
+        self.addToolBar(b)
+        for titre, f, r, bulle in (
+                ('Doublons…', self.chercher_doublons, 'Ctrl+D',
+                 'Chercher les fichiers en double, de tous les types, dans ce dossier et ses sous-dossiers'),
+                ('Écrire les dates…', self.ecrire_dates, 'Ctrl+I',
+                 'Inscrire la date retenue dans les photos, et remettre la date de modification'),
+                ('Ranger…', self.ranger, 'Ctrl+R', 'Ranger les photos et vidéos par année et par mois'),
+                ('Carte…', self.carte, 'Ctrl+M', 'Voir sur une carte où les photos ont été prises'),
+                ('Vérifier une sauvegarde…', self.sauvegarde, None,
+                 'Comparer deux dossiers et lister ce qui manque dans la sauvegarde'),
+                ('Fichiers abîmés…', self.abimes, None, 'Repérer les fichiers illisibles ou incomplets')):
+            a = self.action(m, titre, f, r)
+            a.setToolTip(bulle)
+            b.addAction(a)
+        m.addSeparator()
+        self.action(m, 'Effacer les originaux conservés…', self.vider_originaux)
         m = self.menuBar().addMenu('Aide')
         self.action(m, 'Que signifient les incohérences ?', self.aide, 'F1')
         self.action(m, 'À propos', self.a_propos)
@@ -427,6 +466,7 @@ class Fenetre(QMainWindow):
         if raccourci:
             a.setShortcut(raccourci)
         menu.addAction(a)
+        return a
 
     # ------------------------------------------------ navigation et analyse
 
@@ -590,6 +630,8 @@ class Fenetre(QMainWindow):
              f'Création sur ce disque : {fdate(f.creation) or "inconnue"}']
         if f.appareil:
             t.append(f'Appareil : {f.appareil}')
+        if f.gps:
+            t.append(f'Lieu : {f.lieu or "inconnu"} ({f.gps[0]:.4f}, {f.gps[1]:.4f})')
         if f.anomalies:
             t += ['', 'Incohérences :'] + ['• ' + v for v in f.anomalies.values()]
         self.details.setText('\n'.join(t))
@@ -608,6 +650,7 @@ class Fenetre(QMainWindow):
         m.addAction('Cocher la sélection', lambda: self.cocher_selection(True))
         m.addAction('Décocher la sélection', lambda: self.cocher_selection(False))
         m.addAction('Corriger la date…', self.corriger_date)
+        m.addAction('Écrire les dates…', self.ecrire_dates)
         m.addAction('Oublier les corrections manuelles', self.oublier)
         m.addSeparator()
         m.addAction('Mettre à la corbeille…', lambda: self.retirer(False))
@@ -689,6 +732,61 @@ class Fenetre(QMainWindow):
         if d.modifie:
             self.analyser()
 
+    def pret(self):
+        if self.fil or not self.modele.l:
+            QMessageBox.information(self, 'MediaSort', 'Attendez la fin de la lecture du dossier.' if self.fil
+                                    else 'Ouvrez d’abord un dossier qui contient des photos ou des vidéos.')
+            return False
+        return True
+
+    def ecrire_dates(self):
+        if self.pret():
+            d = outils.EcrireDates(self.selection(), self.affichees(), confirmer, self)
+            if d.exec_():
+                self.reevaluer()
+                self.bilan(d.resume, d.erreurs)
+
+    def ranger(self):
+        if self.pret():
+            d = outils.Ranger(self.selection(), self.affichees(), self.racine, confirmer, self)
+            if d.exec_():
+                self.bilan(d.resume, d.erreurs)
+                self.sous.blockSignals(True)
+                self.sous.setChecked(True)      # les fichiers sont maintenant dans des sous-dossiers
+                self.sous.blockSignals(False)
+                self.adresse.setText(self.racine)
+                self.analyser()
+
+    def carte(self):
+        if not self.pret():
+            return
+        l = [f for f in self.affichees() if f.gps]
+        if not l:
+            QMessageBox.information(self, 'Carte', 'Aucune des photos affichées ne contient de position GPS.\n\n'
+                                    'Les téléphones l’enregistrent si la localisation est activée ; les messageries '
+                                    'l’effacent souvent. Pensez à cocher « Inclure les sous-dossiers ».')
+            return
+        from .carte import Carte
+        d = Carte(l, Apercu, self)
+        if d.exec_():
+            self.filtre.carte = {f.chemin for f in d.choisies}
+            self.cherche.clear()
+            self.choix.setCurrentIndex(self.choix.findData('G'))
+            self.filtrer()
+
+    def sauvegarde(self):
+        outils.Sauvegarde(self.racine, self).exec_()
+
+    def abimes(self):
+        if self.racine:
+            d = outils.Abimes(self.racine, Apercu, confirmer, self)
+            d.exec_()
+            if d.modifie:
+                self.analyser()
+
+    def vider_originaux(self):
+        outils.vider_originaux(self, confirmer)
+
     def bilan(self, t, err):
         m = QMessageBox(QMessageBox.Warning if err else QMessageBox.Information, 'Terminé', t, parent=self)
         if err:
@@ -702,15 +800,18 @@ class Fenetre(QMainWindow):
             return
         j = core.dernier_journal()
         if not j:
-            QMessageBox.information(self, 'Annuler', 'Aucun renommage à annuler.')
+            QMessageBox.information(self, 'Annuler', 'Aucune action à annuler.')
             return
         ops = core.lire_journal(j)
-        d = os.path.dirname(ops[0]['de']) if ops else ''
-        if not confirmer(self, 'Annuler', f'Rendre leur ancien nom à {len(ops)} fichier(s) ?\nDossier : {d}',
-                         'Rendre les anciens noms'):
+        t = core.titre_journal(ops)
+        if not confirmer(self, 'Annuler', f'Annuler cette action ?\n\n{t}, le {core.date_journal(j)}', 'Annuler cette action'):
             return
-        n, err = core.annuler(j)
-        self.bilan(f'{n} fichier(s) ont retrouvé leur ancien nom.', err)
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            n, err = core.annuler(j)
+        finally:
+            QApplication.restoreOverrideCursor()
+        self.bilan(f'{n} fichier(s) sont revenus à leur état précédent.', err)
         if self.racine:
             self.adresse.setText(self.racine)
             self.analyser()
@@ -732,12 +833,13 @@ class Fenetre(QMainWindow):
         with open(p, 'w', newline='', encoding='utf-8-sig', errors='replace') as s:
             w = csv.writer(s, delimiter=';')
             w.writerow(['Chemin', 'Prise de vue', 'Date du nom', 'Modification', 'Création', 'Appareil',
-                        'Incohérences', 'Détail', 'Date retenue', 'Source', 'Nouveau nom'])
+                        'Incohérences', 'Détail', 'Date retenue', 'Source', 'Nouveau nom', 'Ville', 'Pays', 'Latitude',
+                        'Longitude'])
             for f in self.affichees():
                 w.writerow([f.chemin, fdate(f.prise), f.du_nom.texte() if f.du_nom else '', fdate(f.modif),
                             fdate(f.creation), f.appareil, ' · '.join(core.ANOMALIES[a][1] for a in f.anomalies),
                             ' | '.join(f.anomalies.values()), f.retenue.texte() if f.retenue else '', f.source,
-                            f.nouveau])
+                            f.nouveau, f.ville, f.pays, *(str(x).replace('.', ',') for x in f.gps or ('', ''))])
 
     def aide(self):
         QMessageBox.information(self, 'Incohérences', (
@@ -754,9 +856,9 @@ class Fenetre(QMainWindow):
             '<i>Date de modification décalée</i> : le fichier a été copié ou retouché plus tard.</p>'))
 
     def a_propos(self):
-        QMessageBox.about(self, 'ChronoTri', f'<b>ChronoTri {VERSION}</b><p>Vérifie les dates des photos et vidéos '
-                                             'et les renomme sans risque. Fonctionne sans Internet.</p>'
-                                             '<p>Lecture des métadonnées : ExifTool.</p>')
+        QMessageBox.about(self, 'MediaSort', (
+            f'<b>MediaSort {VERSION}</b><p>Trie, date, range et vérifie vos fichiers. Fonctionne sans Internet.</p>'
+            '<p>Métadonnées : ExifTool. Villes : GeoNames (CC BY 4.0). Contours des pays : Natural Earth.</p>'))
 
     def closeEvent(self, e):
         if self.fil:
@@ -766,10 +868,14 @@ class Fenetre(QMainWindow):
 
 
 def main():
+    try:
+        core.migrer()
+    except OSError as e:
+        print('Anciens journaux non repris :', e, file=sys.stderr)
     app = QApplication(sys.argv)
-    app.setApplicationName('ChronoTri')
-    app.setDesktopFileName('chronotri')
-    app.setWindowIcon(QIcon.fromTheme('chronotri'))
+    app.setApplicationName('MediaSort')
+    app.setDesktopFileName('mediasort')
+    app.setWindowIcon(QIcon.fromTheme('mediasort'))
     f = Fenetre(sys.argv[1] if len(sys.argv) > 1 and os.path.isdir(sys.argv[1]) else None)
     f.show()
     sys.exit(app.exec_())

@@ -1,12 +1,16 @@
-Package: chronotri
-Version: 1.1
+Package: mediasort
+Version: 2.0
 Architecture: all
-Maintainer: ChronoTri <chronotri@localhost>
+Maintainer: MediaSort <mediasort@localhost>
+Installed-Size: 2928
 Section: graphics
 Priority: optional
-Depends: python3 (>= 3.9), python3-pyqt5, libimage-exiftool-perl, coreutils
+Depends: python3 (>= 3.9), python3-pyqt5, python3-pil, libimage-exiftool-perl, ffmpeg, coreutils
 Recommends: qt5-image-formats-plugins
-Description: Vérifie les dates des photos et vidéos et les renomme
- Compare la date de prise de vue, la date du nom, celle du dossier et celles
- du système de fichiers, signale les incohérences et renomme en masse avec
- aperçu et annulation.
+Conflicts: chronotri
+Replaces: chronotri
+Description: Trie, date, range et vérifie les photos, vidéos et autres fichiers
+ Signale les dates incohérentes, renomme en masse, écrit la bonne date dans les
+ photos, range par année et par mois, trouve les doublons de tous types, vérifie
+ une sauvegarde, repère les fichiers abîmés et affiche les photos sur une carte.
+ Fonctionne sans Internet.

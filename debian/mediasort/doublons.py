@@ -1,6 +1,6 @@
-"""ChronoTri - recherche de doublons, corbeille et suppression.
+"""MediaSort - recherche de doublons, corbeille et suppression.
 
-Identiques : contenu vérifié en entier (SHA-256), quel que soit le nom.
+Identiques : contenu vérifié en entier (SHA-256), quels que soient le nom et le type de fichier.
 Semblables : photos visuellement très proches (réduites, recompressées, rafales). À vérifier à l'œil.
 """
 import hashlib
@@ -9,14 +9,30 @@ import re
 from collections import defaultdict
 from dataclasses import dataclass
 
-from PyQt5.QtCore import QFile, QSize, Qt, QThread, pyqtSignal
-from PyQt5.QtGui import QBrush, QColor, QImage, QImageReader
-from PyQt5.QtWidgets import (QCheckBox, QDialog, QHBoxLayout, QLabel, QMessageBox, QProgressBar, QPushButton,
+from PyQt5.QtCore import QFile, QSize, Qt, QThread, QUrl, pyqtSignal
+from PyQt5.QtGui import QBrush, QColor, QDesktopServices, QImage, QImageReader
+from PyQt5.QtWidgets import (QCheckBox, QComboBox, QDialog, QHBoxLayout, QLabel, QMessageBox, QProgressBar, QPushButton,
                              QSplitter, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from . import core
 
 SEUIL = 12          # bits différents sur 256
+
+TYPES = {
+    'Photos': core.PHOTOS,
+    'Vidéos': core.VIDEOS,
+    'Musique et sons': {'.mp3', '.m4a', '.flac', '.ogg', '.opus', '.wav', '.wma', '.aac', '.aiff', '.mid', '.amr'},
+    'Documents': {'.pdf', '.doc', '.docx', '.odt', '.rtf', '.txt', '.md', '.xls', '.xlsx', '.ods', '.csv', '.ppt',
+                  '.pptx', '.odp', '.epub', '.mobi', '.djvu', '.pages', '.numbers', '.eml'},
+    'Archives': {'.zip', '.rar', '.7z', '.tar', '.gz', '.tgz', '.bz2', '.xz', '.zst', '.iso', '.img', '.deb', '.rpm',
+                 '.dmg', '.apk'},
+}
+AUTRES = 'Autres fichiers'
+_PAR_EXT = {e: t for t, l in TYPES.items() for e in l}
+
+
+def type_de(p):
+    return _PAR_EXT.get(os.path.splitext(p)[1].lower(), AUTRES)
 
 
 @dataclass
@@ -81,7 +97,16 @@ def identiques(chemins, progression=None, stop=None):
                     progression('Comparaison du contenu', n, total)
             suite += [x for x in d.values() if len(x) > 1]
         lots = suite
-    return [Groupe('identiques', sorted(l, key=ordre_garder)) for l in lots]
+    # les groupes qui libèrent le plus de place d'abord
+    g = [Groupe('identiques', sorted(l, key=ordre_garder)) for l in lots]
+    return sorted(g, key=lambda g: (-gain(g), g.chemins[0]))
+
+
+def gain(g):
+    try:
+        return os.path.getsize(g.chemins[0]) * (len(g.chemins) - 1)
+    except OSError:
+        return 0
 
 
 def signature(p):
@@ -213,14 +238,16 @@ class Recherche(QThread):
     avance = pyqtSignal(str, int, int)
     fini = pyqtSignal(list, str)
 
-    def __init__(self, racine, images, parent):
+    def __init__(self, racine, images, genre, parent):
         super().__init__(parent)
-        self.racine, self.images = racine, images
+        self.racine, self.images, self.genre = racine, images, genre
 
     def run(self):
         try:
             stop = self.isInterruptionRequested
             c = core.lister(self.racine, True, stop)
+            if self.genre:
+                c = [p for p in c if type_de(p) == self.genre]
             g = identiques(c, self.avance.emit, stop)
             if self.images:
                 g += semblables(c, g, self.avance.emit, stop)
@@ -236,18 +263,27 @@ class Doublons(QDialog):
         self.setWindowFlag(Qt.WindowMaximizeButtonHint)
         self.resize(1150, 720)
         self.racine, self.confirmer, self.fil, self.modifie = racine, confirmer, None, False
-        t = QLabel(f'Recherche dans {racine} et tous ses sous-dossiers.')
+        t = QLabel(f'Recherche dans {racine} et tous ses sous-dossiers, sauf les fichiers cachés et les fichiers vides.')
         t.setTextFormat(Qt.PlainText)
         t.setWordWrap(True)
         self.images = QCheckBox('Chercher aussi les photos semblables (réduites, recompressées, rafales) : plus long')
+        self.genre = QComboBox()
+        self.genre.addItem('Tous les types de fichiers', '')
+        for g in (*TYPES, AUTRES):
+            self.genre.addItem(g, g)
+        self.genre.currentIndexChanged.connect(
+            lambda *_: self.images.setEnabled(self.genre.currentData() in ('', 'Photos')))
         self.b_go = QPushButton('Chercher')
         self.b_go.clicked.connect(self.chercher)
         self.arbre = QTreeWidget()
-        self.arbre.setHeaderLabels(['Fichier', 'Dossier', 'Taille', 'Image', 'Modifié le'])
-        for c, w in enumerate((330, 230, 80, 100, 130)):
+        self.arbre.setHeaderLabels(['Fichier', 'Dossier', 'Type', 'Taille', 'Image', 'Modifié le'])
+        for c, w in enumerate((320, 200, 110, 80, 100, 130)):
             self.arbre.setColumnWidth(c, w)
         self.arbre.itemChanged.connect(self.coche)
         self.arbre.currentItemChanged.connect(self.montrer)
+        self.arbre.setExpandsOnDoubleClick(False)
+        self.arbre.itemDoubleClicked.connect(lambda x, _: x.parent() and QDesktopServices.openUrl(
+            QUrl.fromLocalFile(x.data(0, Qt.UserRole))))
         self.a1, self.a2 = apercu(), apercu()
         self.l1, self.l2 = QLabel(), QLabel()
         for l in (self.l1, self.l2):
@@ -262,6 +298,9 @@ class Doublons(QDialog):
         sp.setSizes([830, 320])
         sp.setStretchFactor(0, 1)
         self.b_tout = QPushButton('Cocher les copies identiques')
+        self.b_tout.setToolTip('Coche les copies de photos, vidéos, sons, documents et archives.\n'
+                               'Les « autres fichiers » (programmes, réglages…) ne sont jamais cochés d’office :\n'
+                               'un logiciel peut avoir besoin de chacune de ses copies.')
         self.b_tout.clicked.connect(lambda: self.tout(True))
         b0 = QPushButton('Tout décocher')
         b0.clicked.connect(lambda: self.tout(False))
@@ -277,6 +316,7 @@ class Doublons(QDialog):
         self.barre = QProgressBar()
         self.barre.hide()
         h, b = QHBoxLayout(), QHBoxLayout()
+        h.addWidget(self.genre)
         h.addWidget(self.images, 1)
         h.addWidget(self.b_go)
         b.addWidget(self.b_tout)
@@ -304,7 +344,8 @@ class Doublons(QDialog):
         self.barre.setRange(0, 0)
         self.barre.show()
         self.etat.setText('Recherche en cours…')
-        self.fil = Recherche(self.racine, self.images.isChecked(), self)
+        self.fil = Recherche(self.racine, self.images.isChecked() and self.images.isEnabled(),
+                             self.genre.currentData(), self)
         self.fil.avance.connect(self.avancer)
         self.fil.fini.connect(self.fini)
         self.fil.start()
@@ -330,6 +371,8 @@ class Doublons(QDialog):
              if n else 'Aucune copie identique.')
         if len(groupes) > len(gi):
             t += f" {len(groupes) - len(gi)} groupe(s) de photos semblables, à vérifier à l'œil."
+        if any(type_de(g.chemins[0]) == AUTRES for g in gi):
+            t += ' Les « autres fichiers » sont à cocher un par un : un logiciel peut en avoir besoin.'
         self.etat.setText('Recherche interrompue.' if arret else t)
 
     def remplir(self, groupes):
@@ -338,9 +381,10 @@ class Doublons(QDialog):
         for g in groupes:
             ident = g.genre == 'identiques'
             haut = QTreeWidgetItem([f'{"Identiques" if ident else "Semblables, à vérifier"} : '
-                                    f'{len(g.chemins)} fichiers'])
+                                    f'{len(g.chemins)} fichiers'
+                                    + (f', {taille(gain(g))} à libérer' if ident else '')])
             haut.setData(0, Qt.UserRole, g)
-            for c in range(5):
+            for c in range(6):
                 haut.setBackground(c, QBrush(QColor(70, 140, 90, 45) if ident else QColor(230, 160, 40, 45)))
             self.arbre.addTopLevelItem(haut)
             for i, p in enumerate(g.chemins):
@@ -351,7 +395,7 @@ class Doublons(QDialog):
                 d = QImageReader(p).size() if os.path.splitext(p)[1].lower() in core.PHOTOS else QSize()
                 rel = os.path.relpath(os.path.dirname(p), self.racine)
                 x = QTreeWidgetItem([os.path.basename(p) + ('   (proposé à garder)' if i == 0 else ''),
-                                     '' if rel == '.' else rel, taille(s.st_size),
+                                     '' if rel == '.' else rel, type_de(p), taille(s.st_size),
                                      f'{d.width()} × {d.height()}' if d.isValid() else '',
                                      core.dt.datetime.fromtimestamp(s.st_mtime).strftime('%d/%m/%Y %H:%M')])
                 x.setData(0, Qt.UserRole, p)
@@ -359,7 +403,7 @@ class Doublons(QDialog):
                 x.setFlags(x.flags() | Qt.ItemIsUserCheckable)
                 x.setCheckState(0, Qt.Unchecked)
                 haut.addChild(x)
-            haut.setExpanded(True)
+        self.arbre.expandAll()
         self.arbre.blockSignals(False)
         self.compter()
 
@@ -384,7 +428,8 @@ class Doublons(QDialog):
     def tout(self, v):
         self.arbre.blockSignals(True)
         for h in self.groupes():
-            ident = h.data(0, Qt.UserRole).genre == 'identiques'
+            g = h.data(0, Qt.UserRole)
+            ident = g.genre == 'identiques' and not any(type_de(p) == AUTRES for p in g.chemins)
             for i, x in enumerate(self.enfants(h)):
                 if ident or not v:
                     x.setCheckState(0, Qt.Checked if v and i else Qt.Unchecked)

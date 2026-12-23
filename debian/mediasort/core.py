@@ -1,4 +1,4 @@
-"""ChronoTri - lecture des dates, détection des incohérences, renommage sûr.
+"""MediaSort - lecture des dates, détection des incohérences, renommage sûr.
 
 Ce module ne dépend pas de l'interface graphique.
 """
@@ -6,13 +6,17 @@ import calendar
 import ctypes
 import datetime as dt
 import errno
+import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import tempfile
 import unicodedata
 from dataclasses import dataclass, field
+
+from . import geo
 
 PHOTOS = {'.jpg', '.jpeg', '.png', '.heic', '.heif', '.tif', '.tiff', '.bmp', '.gif', '.webp',
           '.dng', '.cr2', '.cr3', '.nef', '.arw', '.orf', '.rw2', '.raf', '.pef'}
@@ -186,6 +190,9 @@ class Fichier:
     source: str = ''
     manuelle: Moment = None          # date fixée par l'utilisateur
     nom_manuel: str = ''
+    gps: tuple = None                # (latitude, longitude)
+    ville: str = ''
+    pays: str = ''
     nouveau: str = ''
     coche: bool = False
 
@@ -208,6 +215,10 @@ class Fichier:
     @property
     def media(self):
         return self.ext in PHOTOS or self.ext in VIDEOS
+
+    @property
+    def lieu(self):
+        return ', '.join(x for x in (self.ville, self.pays) if x)
 
     @property
     def gravite(self):
@@ -240,7 +251,8 @@ def _creations(chemins):
     return out
 
 
-TAGS = ['DateTimeOriginal', 'CreationDate', 'CreateDate', 'MediaCreateDate', 'Make', 'Model', 'Duration#']
+TAGS = ['DateTimeOriginal', 'CreationDate', 'CreateDate', 'MediaCreateDate', 'Make', 'Model', 'Duration#',
+        'Composite:GPSLatitude#', 'Composite:GPSLongitude#']
 
 
 def _exif(chemins):
@@ -294,6 +306,14 @@ def lire(chemins, racine):
             f.duree = float(x.get('Duration', 0) or 0)
         except (TypeError, ValueError):
             pass
+        try:
+            la, lo = float(x['GPSLatitude']), float(x['GPSLongitude'])
+            # 0,0 : valeur écrite par les appareils qui n'ont pas trouvé leur position
+            if abs(la) <= 90 and abs(lo) <= 180 and (abs(la) > 1e-4 or abs(lo) > 1e-4):
+                f.gps = la, lo
+                f.ville, f.pays = geo.lieu(la, lo)
+        except (KeyError, TypeError, ValueError):
+            pass
         evaluer(f)
         res.append(f)
     return res
@@ -319,7 +339,10 @@ def evaluer(f, utiliser_modif=False):
             if p.year < 1990 or p > demain:
                 a['IMPOSSIBLE'] = f"Prise de vue annoncée le {p:%d/%m/%Y}"
                 fiable = False
-            if 'scan' in f.appareil.lower():
+            # après correction, la date de numérisation reste dans la date secondaire
+            scan = 'scan' in f.appareil.lower()
+            corrige = scan and f.secondaire and abs(f.secondaire - p) > JOUR
+            if scan and not corrige:
                 a['SCAN'] = f"{p:%d/%m/%Y} est la date de numérisation ({f.appareil})"
                 fiable = False
             if f.du_nom:
@@ -332,7 +355,7 @@ def evaluer(f, utiliser_modif=False):
                     a['NOM'] = f"Nom : {f.du_nom.texte()} ; prise de vue : {p:%d/%m/%Y %H:%M:%S}"
                     if f.du_nom.p in ('annee', 'mois'):
                         fiable = False      # « cousins 1984 » : le nom écrit à la main l'emporte
-            if f.secondaire and abs(f.secondaire - p) > JOUR:
+            if not scan and f.secondaire and abs(f.secondaire - p) > JOUR:
                 a['SECONDAIRE'] = f"Date secondaire : {f.secondaire:%d/%m/%Y %H:%M}"
             if f.modif and p - f.modif > JOUR * 1.1:
                 a['AVANT'] = f"Modifié le {f.modif:%d/%m/%Y}, avant la prise de vue ({p:%d/%m/%Y})"
@@ -368,7 +391,7 @@ RE_PREFIXE = re.compile(
     r'^_?(?:(?:DSC[NF]?|IMGP?|PICT|MOV|MVIMG|MVI|VID|PXL|signal|Screenshot|Attach\w{0,2}|GOPR|mms_img)'
     r'[-_ ]*(?=\d|$|[-_ ])\d*|(?:Photo|PA|P|WP|SAM)[-_ ]?\d+)(?![a-zà-ÿ])', re.I)
 MODELE_DEFAUT = '{date}_{heure}_{texte}'
-CHAMPS = ('date', 'heure', 'texte', 'dossier', 'appareil', 'original')
+CHAMPS = ('date', 'heure', 'texte', 'dossier', 'appareil', 'original', 'ville', 'pays')
 
 
 def texte_utile(nom):
@@ -401,6 +424,8 @@ def composer(f, modele=MODELE_DEFAUT):
         'dossier': nettoyer(os.path.basename(f.dossier)),
         'appareil': nettoyer(f.appareil),
         'original': nettoyer(os.path.splitext(f.nom)[0]),
+        'ville': nettoyer(f.ville),
+        'pays': nettoyer(f.pays),
     }
     s = re.sub(r'\{(\w+)\}', lambda m: v.get(m[1], ''), modele)
     s = nettoyer(re.sub(r'([_\- ])[_\- ]+', r'\1', s))
@@ -439,8 +464,10 @@ def planifier(fichiers, modele=MODELE_DEFAUT):
 
 # ---------------------------------------------------------------- renommage et annulation
 
-DOSSIER_JOURNAUX = os.path.join(os.environ.get('XDG_DATA_HOME') or os.path.expanduser('~/.local/share'),
-                                'chronotri', 'journaux')
+_PARTAGE = os.environ.get('XDG_DATA_HOME') or os.path.expanduser('~/.local/share')
+DONNEES = os.path.join(_PARTAGE, 'mediasort')
+DOSSIER_JOURNAUX = os.path.join(DONNEES, 'journaux')
+DOSSIER_ORIGINAUX = os.path.join(DONNEES, 'originaux')
 _libc = ctypes.CDLL(None, use_errno=True)
 
 
@@ -458,20 +485,85 @@ def renommer_sans_ecraser(src, dst):
     os.rename(src, dst)
 
 
+def migrer():
+    """Reprend les journaux d'annulation de ChronoTri, l'ancien nom du logiciel."""
+    ancien = os.path.join(_PARTAGE, 'chronotri', 'journaux')
+    if os.path.isdir(ancien) and not os.path.exists(DOSSIER_JOURNAUX):
+        shutil.copytree(ancien, DOSSIER_JOURNAUX)
+
+
+class Journal:
+    """Chaque opération est écrite AVANT d'agir : après une coupure, l'annulation reste possible."""
+
+    def __init__(self, titre):
+        os.makedirs(DOSSIER_JOURNAUX, exist_ok=True)
+        self.nom = dt.datetime.now().strftime('%Y-%m-%d_%H-%M-%S-%f')
+        self.chemin = os.path.join(DOSSIER_JOURNAUX, self.nom + '.jsonl')
+        self.f = open(self.chemin, 'x', encoding='utf-8')
+        self.vide = True
+        self._ligne({'op': 'titre', 'texte': titre})
+
+    def _ligne(self, d):
+        self.f.write(json.dumps(d) + '\n')
+        self.f.flush()
+        os.fsync(self.f.fileno())
+
+    def noter(self, **d):
+        self.vide = False
+        self._ligne(d)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.f.close()
+        if self.vide:
+            os.remove(self.chemin)
+
+
+def empreinte(p, stop=None):
+    h = hashlib.sha256()
+    with open(p, 'rb') as f:
+        for bloc in iter(lambda: f.read(1 << 20), b''):
+            if stop and stop():
+                raise InterruptedError
+            h.update(bloc)
+    return h.hexdigest()
+
+
+def copier_sur(src, dst):
+    """Copie vérifiée, visible sous son nom définitif seulement une fois complète."""
+    tmp = os.path.join(os.path.dirname(dst), f'.mediasort-{os.getpid()}-{os.path.basename(dst)[:60]}')
+    try:
+        shutil.copy2(src, tmp)
+        if empreinte(src) != empreinte(tmp):
+            raise OSError(errno.EIO, 'la copie ne correspond pas à l’original')
+        renommer_sans_ecraser(tmp, dst)
+    finally:
+        if os.path.lexists(tmp):
+            os.remove(tmp)
+
+
+def deplacer(src, dst):
+    """Déplace sans écraser. Entre deux disques : copie vérifiée, puis retrait de la source."""
+    try:
+        renommer_sans_ecraser(src, dst)
+    except OSError as e:
+        if e.errno != errno.EXDEV:
+            raise
+        copier_sur(src, dst)
+        os.remove(src)
+
+
 def appliquer(fichiers):
     """Renomme les fichiers cochés. Renvoie (nombre réussi, erreurs, journal)."""
     lot = [f for f in fichiers if f.coche and f.nouveau]
     if not lot:
         return 0, [], None
-    os.makedirs(DOSSIER_JOURNAUX, exist_ok=True)
-    journal = os.path.join(DOSSIER_JOURNAUX, dt.datetime.now().strftime('%Y-%m-%d_%H-%M-%S-%f.jsonl'))
     ok, erreurs = 0, []
-    with open(journal, 'x', encoding='utf-8') as j:
+    with Journal(f'Renommage de {len(lot)} fichier(s)') as j:
         def bouger(a, b):
-            # écrit AVANT d'agir : après une coupure, l'annulation reste possible
-            j.write(json.dumps({'de': a, 'vers': b}) + '\n')
-            j.flush()
-            os.fsync(j.fileno())
+            j.noter(de=a, vers=b)
             renommer_sans_ecraser(a, b)
         for f in lot:
             a, b = f.chemin, os.path.join(f.dossier, f.nouveau)
@@ -489,7 +581,7 @@ def appliquer(fichiers):
                     bouger(a + '.xmp', b + '.xmp')
                 except OSError as e:
                     erreurs.append(f'{os.path.basename(a)}.xmp : {e.strerror}')
-    return ok, erreurs, journal
+    return ok, erreurs, j.chemin
 
 
 def dernier_journal():
@@ -511,20 +603,78 @@ def lire_journal(journal):
     return ops
 
 
-def annuler(journal):
-    """Rend leurs anciens noms aux fichiers. Renvoie (nombre, erreurs)."""
-    ok, erreurs = 0, []
-    for op in reversed(lire_journal(journal)):
-        if not os.path.lexists(op['vers']) or os.path.lexists(op['de']):
-            if not os.path.lexists(op['de']):
-                erreurs.append(f"{os.path.basename(op['vers'])} : introuvable")
-            elif os.path.lexists(op['vers']):
-                erreurs.append(f"{os.path.basename(op['de'])} : l'ancien nom est déjà pris")
-            continue
+def titre_journal(ops):
+    if ops and ops[0].get('op') == 'titre':
+        return ops[0]['texte']
+    return f'Renommage de {len(ops)} fichier(s)'
+
+
+def date_journal(journal):
+    return dt.datetime.strptime(os.path.basename(journal)[:19], '%Y-%m-%d_%H-%M-%S').strftime('%d/%m/%Y à %H:%M')
+
+
+def _annuler_deplacement(op):
+    if not os.path.lexists(op['vers']):
+        if not os.path.lexists(op['de']):
+            raise OSError(0, 'introuvable')
+        return False                    # l'opération n'avait pas eu lieu
+    if os.path.lexists(op['de']):
+        raise OSError(0, "l'ancien nom est déjà pris")
+    deplacer(op['vers'], op['de'])
+    return True
+
+
+def _annuler_date(op, apres):
+    p, o = op['fichier'], op['original']
+    if not o:
+        raise OSError(0, "date interne non rétablie, aucune copie de l'original n'avait été gardée")
+    actuel = empreinte(p)
+    if actuel != empreinte(o):
+        if apres and actuel != apres:
+            raise OSError(0, "modifié depuis, laissé tel quel ; l'original est gardé dans " + o)
+        tmp = os.path.join(os.path.dirname(p), f'.mediasort-{os.getpid()}.tmp')
         try:
-            renommer_sans_ecraser(op['vers'], op['de'])
-            ok += 1
+            shutil.copy2(o, tmp)
+            os.replace(tmp, p)
+        finally:
+            if os.path.lexists(tmp):
+                os.remove(tmp)
+    os.remove(o)
+    return True
+
+
+def annuler(journal):
+    """Défait un journal, en commençant par la fin. Renvoie (nombre de fichiers rétablis, erreurs)."""
+    ops, faits, erreurs = lire_journal(journal), set(), []
+    apres = {o['fichier']: o['empreinte'] for o in ops if o.get('op') == 'date_ok'}
+    for op in reversed(ops):
+        genre = op.get('op', 'nom')
+        cible = op.get('vers') or op.get('fichier') or op.get('dossier') or ''
+        try:
+            if genre == 'nom':
+                if _annuler_deplacement(op):
+                    faits.add(op['de'])
+            elif genre == 'date':
+                if _annuler_date(op, apres.get(op['fichier'])):
+                    faits.add(op['fichier'])
+            elif genre == 'mtime':
+                st = os.stat(cible)
+                if abs(st.st_mtime_ns - op['apres']) > 2 * 10**9 and st.st_mtime_ns != op['avant']:
+                    raise OSError(0, 'modifié depuis, date laissée telle quelle')
+                os.utime(cible, ns=(st.st_atime_ns, op['avant']))
+                faits.add(cible)
+            elif genre == 'rmdir':
+                os.makedirs(cible, exist_ok=True)
+            elif genre == 'mkdir':
+                try:
+                    os.rmdir(cible)
+                except OSError:
+                    pass                # d'autres fichiers y sont arrivés : on garde le dossier
         except OSError as e:
-            erreurs.append(f"{os.path.basename(op['vers'])} : {e.strerror}")
+            erreurs.append(f'{os.path.basename(cible)} : {e.strerror}')
     os.rename(journal, journal + ('.partiel' if erreurs else '.annule'))
-    return ok, erreurs
+    try:
+        os.rmdir(os.path.join(DOSSIER_ORIGINAUX, os.path.basename(journal).rsplit('.', 1)[0]))
+    except OSError:
+        pass
+    return len(faits), erreurs
