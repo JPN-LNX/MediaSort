@@ -76,6 +76,15 @@ fun planifierNoms(fichiers: List<Fichier>, modele: String = MODELE_DEFAUT) {
     }
 }
 
+/** Les retouches (.xmp) et les paroles (.lrc) suivent leur photo ou leur morceau. */
+internal fun suivre(a: File, b: File, j: Journal) {
+    File(a.path + ".xmp").let { if (it.isFile) j.bouger(it, File(b.path + ".xmp")) }
+    if (extension(a.name) in MUSIQUES) File(a.parentFile, tige(a.name) + ".lrc").let { x ->
+        val y = File(b.parentFile, tige(b.name) + ".lrc")
+        if (x.isFile && !existe(y)) j.bouger(x, y)
+    }
+}
+
 /** Renvoie le nombre de fichiers renommés et les erreurs. */
 fun renommer(lot: List<Fichier>, progression: Progression, stop: Stop): Pair<Int, List<String>> {
     var ok = 0
@@ -94,7 +103,7 @@ fun renommer(lot: List<Fichier>, progression: Progression, stop: Stop): Pair<Int
                 f.nomManuel = ""
                 f.nouveau = ""
                 ok++
-                File(a.path + ".xmp").let { if (it.isFile) j.bouger(it, File(b.path + ".xmp")) }
+                suivre(a, b, j)
             } catch (e: java.io.IOException) {
                 erreurs += "${a.name} : ${e.raison()}"
             }

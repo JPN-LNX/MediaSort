@@ -45,6 +45,7 @@ object Geo {
         }
     }
     private val noms by lazy { donnees.getJSONObject("noms") }
+    fun nomPays(code: String): String = noms.optString(code, code)
 
     private fun cle(i: Int, j: Int) = (i + 90) * 1000 + j + 180
 

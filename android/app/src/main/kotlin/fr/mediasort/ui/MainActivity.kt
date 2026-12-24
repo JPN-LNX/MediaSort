@@ -30,9 +30,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -60,7 +63,7 @@ private fun Application(m: Modele) {
     val e = m.pile.last()
     val garde = rememberSaveableStateHolder()
     // chaque écran garde sa position quand on ouvre une photo puis qu'on revient
-    garde.SaveableStateProvider(m.pile.size.toString() + e::class.simpleName) {
+    garde.SaveableStateProvider(m.pile.size.toString() + e::class.simpleName + ((e as? Ecran.Musique)?.onglet ?: "")) {
         when (e) {
             Ecran.Accueil -> Accueil(m)
             Ecran.Bilan -> EcranBilan(m)
@@ -73,6 +76,10 @@ private fun Application(m: Modele) {
             Ecran.Sauvegarde -> EcranSauvegarde(m)
             Ecran.Abimes -> EcranAbimes(m)
             Ecran.Tous -> EcranTous(m)
+            Ecran.Place -> EcranPlace(m)
+            Ecran.Ratees -> EcranRatees(m)
+            Ecran.Lieu -> EcranLieu(m)
+            is Ecran.Musique -> EcranMusique(m, e.onglet)
             Ecran.Corbeille -> EcranCorbeille(m)
             Ecran.Aide -> EcranAide(m)
             is Ecran.Detail -> EcranDetail(m, e.f)
@@ -160,30 +167,70 @@ private fun Autorisations(m: Modele) {
     }
 }
 
-private class Bouton(val texte: String, val icone: ImageVector, val ecran: Ecran, val concerne: String = "")
+private class Bouton(val texte: String, val icone: ImageVector, val ecran: Ecran, val precision: String = "")
 
-private const val MEDIAS = "Photos et vidéos"
-
-// « Trouver les doublons » et « Faire le bilan » sont au-dessus, sur toute la largeur
-private val BOUTONS = listOf(
-    Bouton("Corriger les dates", Icons.Outlined.EditCalendar, Ecran.Dates, MEDIAS),
-    Bouton("Renommer", Icons.Outlined.DriveFileRenameOutline, Ecran.Noms, MEDIAS),
-    Bouton("Ranger par date", Icons.Outlined.CreateNewFolder, Ecran.Ranger, MEDIAS),
-    Bouton("Voir sur une carte", Icons.Outlined.Map, Ecran.Carte, MEDIAS),
-    Bouton("Vérifier une sauvegarde", Icons.Outlined.VerifiedUser, Ecran.Sauvegarde, "Tous les fichiers"),
-    Bouton("Fichiers abîmés", Icons.Outlined.BrokenImage, Ecran.Abimes, "Photos, vidéos, musique, documents, archives"),
+private val TOUS_FICHIERS = listOf(
+    Bouton("Vérifier une sauvegarde", Icons.Outlined.VerifiedUser, Ecran.Sauvegarde),
+    Bouton("Fichiers abîmés", Icons.Outlined.BrokenImage, Ecran.Abimes),
+    Bouton("Faire de la place", Icons.Outlined.CleaningServices, Ecran.Place),
     Bouton("Voir tous les fichiers", Icons.Outlined.GridView, Ecran.Tous),
 )
 
+private val IMAGES = listOf(
+    Bouton("Corriger les dates", Icons.Outlined.EditCalendar, Ecran.Dates),
+    Bouton("Renommer", Icons.Outlined.DriveFileRenameOutline, Ecran.Noms),
+    Bouton("Ranger par date", Icons.Outlined.CreateNewFolder, Ecran.Ranger),
+    Bouton("Voir sur une carte", Icons.Outlined.Map, Ecran.Carte),
+    Bouton("Ajouter un lieu", Icons.Outlined.AddLocationAlt, Ecran.Lieu, "Photos seulement"),
+    Bouton("Trier les photos ratées", Icons.Outlined.BlurOn, Ecran.Ratees),
+)
+
+// le numéro est celui de l'onglet de l'écran Musique
+private val MUSIQUE = listOf(
+    Bouton("Remplir les tags", Icons.Outlined.AutoFixHigh, Ecran.Musique(0), "D’après les noms"),
+    Bouton("Modifier les tags", Icons.Outlined.Edit, Ecran.Musique(1)),
+    Bouton("Renommer les morceaux", Icons.Outlined.DriveFileRenameOutline, Ecran.Musique(2), "D’après les tags"),
+    Bouton("Ranger par artiste et album", Icons.Outlined.LibraryMusic, Ecran.Musique(3)),
+)
+
+/** Une partie de l'accueil : un bandeau de couleur avec son titre, puis ses boutons sur un fond pâle de la même couleur. */
+@Composable
+private fun Section(titre: String, detail: String, couleur: Color, contenu: @Composable ColumnScope.() -> Unit) = Column(
+    Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(couleur.copy(alpha = 0.16f).compositeOver(Color.White))
+) {
+    Column(Modifier.fillMaxWidth().background(couleur).padding(horizontal = 16.dp, vertical = 10.dp)) {
+        Text(titre, Modifier.semantics { heading() }, color = Color.White, fontSize = 21.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold)
+        if (detail.isNotEmpty()) Text(detail, color = Color.White, fontSize = 14.sp, lineHeight = 18.sp)
+    }
+    Column(Modifier.padding(10.dp), Arrangement.spacedBy(10.dp), content = contenu)
+}
+
+@Composable
+private fun Grille(m: Modele, boutons: List<Bouton>, couleur: Color) {
+    for (paire in boutons.chunked(2)) Row(Modifier.height(IntrinsicSize.Min), Arrangement.spacedBy(10.dp)) {
+        for (b in paire) Column(
+            Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(16.dp)).background(Color.White)
+                .clickable(role = Role.Button) { m.aller(b.ecran) }.heightIn(min = 96.dp).padding(12.dp),
+            Arrangement.SpaceBetween
+        ) {
+            Icon(b.icone, null, Modifier.size(34.dp), tint = couleur)
+            Column(Modifier.padding(top = 8.dp)) {
+                Text(b.texte, fontSize = 17.sp, lineHeight = 21.sp, fontWeight = FontWeight.Bold)
+                if (b.precision.isNotEmpty()) Petit(b.precision)
+            }
+        }
+    }
+}
+
 @Composable
 private fun BoutonLarge(titre: String, detail: String, icone: ImageVector, couleur: Color, action: () -> Unit) = Row(
-    Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(couleur).clickable(role = Role.Button, onClick = action).padding(14.dp),
+    Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color.White).clickable(role = Role.Button, onClick = action).padding(14.dp),
     verticalAlignment = Alignment.CenterVertically
 ) {
-    Icon(icone, null, Modifier.size(36.dp), tint = Color.White)
+    Icon(icone, null, Modifier.size(36.dp), tint = couleur)
     Column(Modifier.padding(start = 14.dp)) {
-        Text(titre, color = Color.White, fontSize = 19.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold)
-        Text(detail, color = Color.White, fontSize = 14.sp, lineHeight = 18.sp)
+        Text(titre, fontSize = 19.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold)
+        Petit(detail)
     }
 }
 
@@ -191,29 +238,23 @@ private fun BoutonLarge(titre: String, detail: String, icone: ImageVector, coule
 private fun Accueil(m: Modele) {
     var annuler by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 16.dp)) {
-    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 12.dp), Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 12.dp), Arrangement.spacedBy(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("MediaSort", Modifier.weight(1f), fontSize = 28.sp, fontWeight = FontWeight.Bold, color = Couleurs.bleu)
             IconButton({ m.aller(Ecran.Aide) }) { Icon(Icons.AutoMirrored.Outlined.HelpOutline, "Aide", tint = Couleurs.bleu) }
         }
-        Reglage("Où chercher ?", m.nomDossier(m.racine)) {
-            m.aller(Ecran.ChoixDossier("Où chercher ?", m.racine) { m.choisirRacine(it) })
-        }
-        BoutonLarge("Trouver les doublons", "Tous les fichiers : photos, vidéos, musique, documents…", Icons.Outlined.ContentCopy, Couleurs.bleu) { m.aller(Ecran.Doublons) }
-        BoutonLarge("Faire le bilan", "Doublons, dates, fichiers abîmés", Icons.Outlined.Checklist, Couleurs.brique) { m.aller(Ecran.Bilan) }
-        for (paire in BOUTONS.chunked(2)) Row(Modifier.height(IntrinsicSize.Min), Arrangement.spacedBy(12.dp)) {
-            for (b in paire) Column(
-                Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(20.dp)).background(Couleurs.bleu)
-                    .clickable(role = Role.Button) { m.aller(b.ecran) }.heightIn(min = 96.dp).padding(14.dp),
-                Arrangement.SpaceBetween
-            ) {
-                Icon(b.icone, null, Modifier.size(36.dp), tint = Color.White)
-                Column(Modifier.padding(top = 10.dp)) {
-                    Text(b.texte, color = Color.White, fontSize = 17.sp, lineHeight = 21.sp, fontWeight = FontWeight.Bold)
-                    if (b.concerne.isNotEmpty()) Text(b.concerne, color = Color.White, fontSize = 14.sp, lineHeight = 18.sp)
-                }
+        Section("Dossier", "", Couleurs.bleu) {
+            BoutonLarge("Où chercher ?", m.nomDossier(m.racine), Icons.Outlined.FolderOpen, Couleurs.bleu) {
+                m.aller(Ecran.ChoixDossier("Où chercher ?", m.racine) { m.choisirRacine(it) })
             }
+            BoutonLarge("Faire le bilan", "Doublons, dates, fichiers abîmés", Icons.Outlined.Checklist, Couleurs.bleu) { m.aller(Ecran.Bilan) }
         }
+        Section("Tous les fichiers", "Photos, vidéos, musique, documents…", Couleurs.vert) {
+            BoutonLarge("Trouver les doublons", "Fichiers identiques et photos qui se ressemblent", Icons.Outlined.ContentCopy, Couleurs.vert) { m.aller(Ecran.Doublons) }
+            Grille(m, TOUS_FICHIERS, Couleurs.vert)
+        }
+        Section("Images et vidéos", "", Couleurs.orange) { Grille(m, IMAGES, Couleurs.orange) }
+        Section("Musique", "", Couleurs.violet) { Grille(m, MUSIQUE, Couleurs.violet) }
     }
         // toujours visibles, même sur un petit écran
         Row(Modifier.padding(vertical = 8.dp).height(IntrinsicSize.Min), Arrangement.spacedBy(12.dp)) {
@@ -247,21 +288,22 @@ private fun EcranAide(m: Modele) = Page("Aide", m::retour) {
             "Pourquoi une date est-elle fausse ?" to "L’horloge de l’appareil était mal réglée, la photo a été numérisée, ou une copie a changé la date du fichier. MediaSort compare la date inscrite dans la photo, le nom du fichier et celui du dossier. Si une photo est datée très loin de ses voisines numérotées, elle est signalée aussi.",
             "Quelle photo garder ?" to "Quand des photos se ressemblent, « Comparer côte à côte » les montre deux par deux. MediaSort propose la plus grande, puis la plus nette. C’est vous qui choisissez : rien n’est coché d’avance.",
             "Et mes photos WhatsApp ?" to "WhatsApp et les autres applications cherchent leurs fichiers à un endroit précis. MediaSort ne les renomme pas, ne les range pas et ne les coche jamais d’office. Vous pouvez leur donner une date.",
+            "Et ma musique ?" to "Un morceau porte des tags : titre, artiste, album, année, numéro et genre. MediaSort peut les remplir d’après le nom du fichier, ou renommer et ranger les fichiers d’après leurs tags. Le son ne change jamais.",
             "Google Photos" to "Google Photos sauvegarde d’office les photos de l’appareil photo, pas forcément celles des autres dossiers. Après un rangement, vérifiez dans ses réglages les dossiers sauvegardés.",
-            "Les limites" to "La date ne peut pas être inscrite dans les vidéos AVI, MKV et MTS, ni dans les images GIF et BMP. Un défaut au milieu d’une photo HEIC ou RAW peut échapper au contrôle des fichiers abîmés. Les fichiers cachés ne sont pas examinés.",
+            "Les limites" to "La date ne peut pas être inscrite dans les vidéos AVI, MKV et MTS, ni dans les images GIF et BMP. Le lieu s’ajoute aux photos JPEG, PNG, WebP et TIFF. Les tags s’écrivent dans les fichiers MP3, M4A, FLAC, OGG et OPUS. Une photo légèrement bougée peut passer pour nette. Un défaut au milieu d’une photo HEIC ou RAW peut échapper au contrôle des fichiers abîmés. Les fichiers cachés ne sont pas examinés.",
         )) Carton { Text(t, fontWeight = FontWeight.Bold, fontSize = 18.sp); Spacer(Modifier.height(4.dp)); Text(x) }
         val poids by produceState(0L, m.version) { value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { fr.mediasort.moteur.poidsOriginaux() } }
         if (poids > 0) Carton {
             Text("Originaux conservés : ${fr.mediasort.moteur.taille(poids)}", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-            Text("Copies gardées pour pouvoir annuler une correction de date.")
+            Text("Copies gardées pour pouvoir annuler une date, un lieu ou des tags.")
             var sur by remember { mutableStateOf(false) }
             Spacer(Modifier.height(8.dp))
             BoutonSimple("Effacer ces copies") { sur = true }
             if (sur) Dialogue("Effacer ces copies ?", "Oui, effacer", { sur = false }, action = {
                 m.lancer("Suppression", { _, _ -> fr.mediasort.moteur.dossierOriginaux().deleteRecursively() }) { m.version++ }
-            }) { Text("Vos photos ne sont pas touchées, mais certaines corrections de dates ne pourront plus être annulées.") }
+            }) { Text("Vos fichiers ne sont pas touchés, mais certaines dates, certains lieux et certains tags ne pourront plus être annulés.") }
         }
         Petit("Villes : GeoNames, licence CC BY 4.0. Contours des pays : Natural Earth, domaine public.")
-        Petit("MediaSort pour Android, version 1.7")
+        Petit("MediaSort pour Android, version 1.10")
     }
 }

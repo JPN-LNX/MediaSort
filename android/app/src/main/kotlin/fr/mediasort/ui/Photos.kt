@@ -29,7 +29,7 @@ fun <T> Filtres(l: List<Pair<T, String>>, actuel: T, choisir: (T) -> Unit) = Row
 
 /** Case « tout cocher » au-dessus d'une liste. */
 @Composable
-private fun ToutCocher(n: Int, total: Int, change: (Boolean) -> Unit) = Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+fun ToutCocher(n: Int, total: Int, change: (Boolean) -> Unit) = Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
     Checkbox(n == total && total > 0, { change(n < total) }, Modifier.padding(4.dp))
     Text(if (n == 0) "Rien n’est coché" else "${nombre(n, "coché", "cochés")} sur $total")
 }

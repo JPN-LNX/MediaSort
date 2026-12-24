@@ -528,7 +528,7 @@ private fun le32(v: Int) = ByteArray(4) { (v ushr 8 * it).toByte() }
 
 /** Écrit dans [sortie] une copie de [f] à laquelle la date est ajoutée. [ancienne] : date de numérisation à garder. */
 fun ajouterDate(f: File, m: Meta, d: LocalDateTime, scan: Boolean, ancienne: LocalDateTime?, sortie: File) {
-    if (f.length() > 200_000_000) throw IOException("fichier trop gros pour y ajouter une date")
+    if (f.length() > 200_000_000) throw IOException("fichier trop gros pour être complété")
     // les dates déjà présentes ailleurs dans le fichier (XMP, IPTC) sont d'abord mises à jour
     val t = f.readBytes()
     for (z in m.zones) nouvelleValeur(z, d, scan)?.copyInto(t, z.pos.toInt())
@@ -536,17 +536,28 @@ fun ajouterDate(f: File, m: Meta, d: LocalDateTime, scan: Boolean, ancienne: Loc
     val champs = sortedMapOf(0x9003 to d.format(F_EXIF))
     if (!scan) champs[0x9004] = d.format(F_EXIF)
     else if (m.numerisation == null && ancienne != null) champs[0x9004] = ancienne.format(F_EXIF)
+    ecrireExif(t, m, sortie) { completerTiff(it, champs) }
+}
+
+/** Écrit dans [sortie] une copie de [f] à laquelle la position est ajoutée. */
+fun ajouterPosition(f: File, m: Meta, la: Double, lo: Double, sortie: File) {
+    if (f.length() > 200_000_000) throw IOException("fichier trop gros pour être complété")
+    ecrireExif(f.readBytes(), m, sortie) { completerTiff(it, emptyMap(), la to lo) }
+}
+
+/** Remplace ou ajoute le bloc Exif du fichier [t]. */
+private fun ecrireExif(t: ByteArray, m: Meta, sortie: File, completer: (ByteArray?) -> ByteArray) {
     val ancien = when {
         m.tiffPos < 0 -> null
         m.format == Format.TIFF -> t
         else -> t.copyOfRange(m.tiffPos.toInt(), m.tiffPos.toInt() + m.tiffTaille)
     }
-    val neuf = completerTiff(ancien, champs)
+    val neuf = completer(ancien)
     val s = ByteArrayOutputStream(t.size + 1024)
     when (m.format) {
         Format.TIFF -> s.write(neuf)
         Format.JPEG -> {
-            if (neuf.size + 8 > 65535) throw IOException("pas de place pour la date dans ce fichier")
+            if (neuf.size + 8 > 65535) throw IOException("pas de place dans les informations de ce fichier")
             val seg = byteArrayOf(-1, 0xE1.toByte(), ((neuf.size + 8) shr 8).toByte(), (neuf.size + 8).toByte()) +
                 "Exif\u0000\u0000".toByteArray() + neuf
             val (a, b) = if (ancien != null) (m.tiffPos.toInt() - 10) to (m.tiffPos.toInt() + m.tiffTaille) else {
@@ -562,7 +573,7 @@ fun ajouterDate(f: File, m: Meta, d: LocalDateTime, scan: Boolean, ancienne: Loc
             s.write(t, 0, a); s.write(be32(neuf.size)); s.write(corps); s.write(crc(corps)); s.write(t, b, t.size - b)
         }
         Format.WEBP -> ecrireWebp(t, neuf, s)
-        else -> throw IOException("ce format n’accepte pas de date ajoutée")
+        else -> throw IOException("ce format n’accepte pas d’information ajoutée")
     }
     sortie.outputStream().use { s.writeTo(it); it.fd.sync() }
 }
@@ -601,10 +612,10 @@ private fun ecrireWebp(t: ByteArray, exif: ByteArray, s: ByteArrayOutputStream) 
 }
 
 /**
- * Ajoute des dates à un bloc Exif sans déplacer ce qui existe : les répertoires complétés sont recopiés à la fin,
+ * Ajoute des dates ou une position à un bloc Exif sans déplacer ce qui existe : les répertoires complétés sont recopiés à la fin,
  * et seuls les renvois vers eux changent.
  */
-internal fun completerTiff(ancien: ByteArray?, champs: Map<Int, String>): ByteArray {
+internal fun completerTiff(ancien: ByteArray?, champs: Map<Int, String>, position: Pair<Double, Double>? = null): ByteArray {
     var t = ancien ?: byteArrayOf(0x4D, 0x4D, 0, 42, 0, 0, 0, 8, 0, 0, 0, 0, 0, 0)
     if (t.size < 8) throw IOException("bloc Exif abîmé")
     val petit = t[0] == 0x49.toByte()
@@ -627,25 +638,46 @@ internal fun completerTiff(ancien: ByteArray?, champs: Map<Int, String>): ByteAr
         t += s.toByteArray()
         return o
     }
-    val o0 = lire(4, 4)
-    val ifd0 = entrees(o0)
-    val oe = ifd0[0x8769]?.let { e -> (0 until 4).fold(0) { a, i -> a or ((e[8 + i].toInt() and 255) shl 8 * (if (petit) i else 3 - i)) } } ?: 0
-    val exif = entrees(oe)
-    if (exif.isEmpty()) exif[0x9000] = ecrire(0x9000, 2) + ecrire(7, 2) + ecrire(4, 4) + "0232".toByteArray()
-    for ((tag, v) in champs) {
-        if (t.size % 2 == 1) t += 0
-        exif[tag] = ecrire(tag, 2) + ecrire(2, 2) + ecrire(20, 4) + ecrire(t.size, 4)
-        t += v.toByteArray() + 0
-    }
-    val suiteE = if (oe > 0) lire(oe + 2 + 12 * lire(oe, 2), 4) else 0
-    val ne = poser(exif, suiteE)
-    if (oe > 0) {
-        // renvoi existant : modifié sur place
-        for (i in 0 until lire(o0, 2)) (o0 + 2 + 12 * i).let { if (lire(it, 2) == 0x8769) ecrire(ne, 4).copyInto(t, it + 8) }
-    } else {
-        ifd0[0x8769] = ecrire(0x8769, 2) + ecrire(4, 2) + ecrire(1, 4) + ecrire(ne, 4)
-        val n0 = poser(ifd0, lire(o0 + 2 + 12 * lire(o0, 2), 4))
+    /** Complète le répertoire désigné par l'étiquette [lien] du répertoire principal, ou le crée. */
+    fun completer(lien: Int, remplir: (MutableMap<Int, ByteArray>) -> Unit) {
+        val o0 = lire(4, 4)
+        val place = if (o0 > 0) (0 until lire(o0, 2)).map { o0 + 2 + 12 * it }.find { lire(it, 2) == lien } else null
+        val o = place?.let { lire(it + 8, 4) } ?: 0
+        val e = entrees(o)
+        val suite = if (o > 0) lire(o + 2 + 12 * lire(o, 2), 4) else 0
+        remplir(e)
+        val neuf = poser(e, suite)
+        if (place != null) return ecrire(neuf, 4).copyInto(t, place + 8).let {}
+        val ifd0 = entrees(o0)
+        ifd0[lien] = ecrire(lien, 2) + ecrire(4, 2) + ecrire(1, 4) + ecrire(neuf, 4)
+        val n0 = poser(ifd0, if (o0 > 0) lire(o0 + 2 + 12 * lire(o0, 2), 4) else 0)
         ecrire(n0, 4).copyInto(t, 4)
+    }
+    /** Ajoute une valeur en fin de bloc et renvoie l'entrée qui la désigne. */
+    fun valeur(tag: Int, type: Int, nb: Int, v: ByteArray): ByteArray {
+        if (t.size % 2 == 1) t += 0
+        val e = ecrire(tag, 2) + ecrire(type, 2) + ecrire(nb, 4) + ecrire(t.size, 4)
+        t += v
+        return e
+    }
+    if (champs.isNotEmpty()) completer(0x8769) { e ->
+        if (e.isEmpty()) e[0x9000] = ecrire(0x9000, 2) + ecrire(7, 2) + ecrire(4, 4) + "0232".toByteArray()
+        for ((tag, v) in champs) e[tag] = valeur(tag, 2, 20, v.toByteArray() + 0)
+    }
+    if (position != null) completer(0x8825) { e ->
+        fun lettre(tag: Int, c: Char) = ecrire(tag, 2) + ecrire(2, 2) + ecrire(2, 4) + byteArrayOf(c.code.toByte(), 0, 0, 0)
+        // degrés, minutes, secondes au dix-millième : moins d'un centimètre
+        fun dms(tag: Int, x: Double): ByteArray {
+            val s = Math.round(Math.abs(x) * 3600 * 10000)
+            val v = listOf((s / 36_000_000).toInt() to 1, (s / 600_000 % 60).toInt() to 1, (s % 600_000).toInt() to 10000)
+            return valeur(tag, 5, 3, v.fold(ByteArray(0)) { a, (n, d) -> a + ecrire(n, 4) + ecrire(d, 4) })
+        }
+        val (la, lo) = position
+        if (0 !in e) e[0] = ecrire(0, 2) + ecrire(1, 2) + ecrire(4, 4) + byteArrayOf(2, 3, 0, 0)
+        e[1] = lettre(1, if (la < 0) 'S' else 'N')
+        e[2] = dms(2, la)
+        e[3] = lettre(3, if (lo < 0) 'W' else 'E')
+        e[4] = dms(4, lo)
     }
     return t
 }

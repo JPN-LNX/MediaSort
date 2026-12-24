@@ -34,6 +34,10 @@ sealed interface Ecran {
     data object Sauvegarde : Ecran
     data object Abimes : Ecran
     data object Tous : Ecran
+    data object Place : Ecran
+    data object Ratees : Ecran
+    data object Lieu : Ecran
+    class Musique(val onglet: Int) : Ecran
     data object Corbeille : Ecran
     data object Aide : Ecran
     class Detail(val f: Fichier) : Ecran
@@ -89,6 +93,9 @@ class Modele(app: Application) : AndroidViewModel(app) {
     var controles by mutableStateOf<List<Controle>?>(null)
     var bilan by mutableStateOf<Bilan?>(null)
     var bilanRacine: File? = null
+    var gros by mutableStateOf<List<Gros>?>(null)
+    var ratees by mutableStateOf<List<Ratee>?>(null)
+    var musique by mutableStateOf<List<Morceau>?>(null)
 
     init {
         Geo.ouvrir = { ctx.assets.open(it) }
@@ -131,7 +138,7 @@ class Modele(app: Application) : AndroidViewModel(app) {
 
     fun retour() {
         if (pile.size > 1) pile.removeAt(pile.lastIndex)
-        if (pile.size == 1) { doublons = null; aJeter = emptySet(); controles = null; bilan = null }
+        if (pile.size == 1) { doublons = null; aJeter = emptySet(); controles = null; bilan = null; gros = null; ratees = null; musique = null }
     }
 
     fun accueil() { while (pile.size > 1) retour() }
@@ -257,6 +264,28 @@ class Modele(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Une recherche arrêtée en route ramène à l'accueil : une liste incomplète tromperait. */
+    private fun <T> chercher(titre: String, travail: (Progression, Stop) -> T, fin: (T) -> Unit) = lancer(titre, { p, s -> travail(p, s) }) {
+        if (arrete) { accueil(); message = Message("Recherche arrêtée", "Rien n’a été modifié.") } else fin(it)
+    }
+
+    fun chercherPlace() { val r = racine; if (gros == null) chercher("Recherche des gros fichiers", { p, s -> chercherGros(r, p, s) }) { gros = it } }
+    fun chercherRatees() { val r = racine; if (ratees == null) chercher("Examen des photos", { p, s -> chercherRatees(r, p, s, ::grisDe) }) { ratees = it } }
+    fun chercherMusique() { val r = racine; if (musique == null) chercher("Lecture de votre musique", { p, s -> chercherMusique(r, p, s) }) { musique = it } }
+
+    fun donnerLieu(l: List<Pair<Fichier, Pair<Double, Double>>>) =
+        lancer("Ajout du lieu", { p, s -> inscrireLieux(l, p, s) }) { (n, e) ->
+            signaler(l.map { it.first.chemin })
+            version++
+            message = Message(if (n > 0) "C’est fait" else "Rien n’a changé", if (n > 0) "Lieu ajouté à ${nombre(n, "photo")}. ${if (n > 1) "Vous les verrez" else "Vous la verrez"} sur la carte." else "", e, n > 0)
+        }
+
+    fun ecrireTags(l: List<Morceau>) = lancer("Écriture des tags", { p, s -> inscrireTags(l, p, s) }) { (n, e) ->
+        signaler(l.map { it.chemin })
+        version++
+        message = Message(if (n > 0) "C’est fait" else "Rien n’a changé", if (n > 0) "Tags inscrits dans ${fichiers(n)}." else "", e, n > 0)
+    }
+
     fun controler() {
         val r = racine
         lancer("Contrôle des fichiers", { p, s -> chercherAbimes(r, DecodeurAndroid, p, s) }) { controlePartiel = arrete; controles = it }
@@ -297,6 +326,9 @@ class Modele(app: Application) : AndroidViewModel(app) {
         doublons = doublons?.map { g -> Groupe(g.identiques, g.chemins.map(::n), g.infos.mapKeys { n(it.key) }) }
         aJeter = aJeter.mapTo(HashSet(), ::n)
         controles = controles?.map { Controle(n(it.fichier), it.sante, it.raison) }
+        gros = gros?.map { Gros(n(it.fichier), it.taille, it.date) }
+        ratees = ratees?.map { Ratee(n(it.fichier), it.genre, it.taille, it.date) }
+        musique?.forEach { x -> if (x.fichier !in l) x.fichier.chemin = n(x.chemin) }
     }
 
     fun jeterLesDoublons() {
@@ -321,6 +353,9 @@ class Modele(app: Application) : AndroidViewModel(app) {
         val x = ok.toSet()
         fichiers = fichiers?.filter { it.chemin !in x }
         controles = controles?.filter { it.fichier !in x }
+        gros = gros?.filter { it.fichier !in x }
+        ratees = ratees?.filter { it.fichier !in x }
+        musique = musique?.filter { it.chemin !in x }
         version++
         message = Message(
             if (ok.isEmpty()) "Rien n’a changé" else "${fichiers(ok.size)} à la corbeille",

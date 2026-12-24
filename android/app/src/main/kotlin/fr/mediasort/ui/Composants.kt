@@ -38,6 +38,10 @@ import java.time.LocalDateTime
 object Couleurs {
     val bleu = Color(0xFF24566B)
     val brique = Color(0xFFB04A28)
+    // les parties de l'accueil, comme dans la version Debian
+    val vert = Color(0xFF3F7D58)
+    val orange = Color(0xFFB3561C)
+    val violet = Color(0xFF6A4C93)
     val creme = Color(0xFFF4EFE4)
     val voile = Color(0xFFE3E8E6)
     val texte = Color(0xFF23302F)
