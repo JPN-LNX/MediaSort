@@ -19,8 +19,8 @@ android {
         applicationId = "fr.mediasort.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 11
-        versionName = "1.10"
+        versionCode = 12
+        versionName = "1.11"
     }
     signingConfigs {
         if (cle.isNotEmpty()) create("release") {
@@ -44,6 +44,9 @@ android {
     androidResources { localeFilters += "fr" }
     lint { abortOnError = false; checkReleaseBuilds = false }
 }
+
+// Les fichiers changent sur place (date, nom, tags) : une ligne doit se redessiner même si c'est toujours le même objet.
+composeCompiler { featureFlags.add(org.jetbrains.kotlin.compose.compiler.gradle.ComposeFeatureFlag.StrongSkipping.disabled()) }
 
 dependencies {
     implementation(project(":moteur"))

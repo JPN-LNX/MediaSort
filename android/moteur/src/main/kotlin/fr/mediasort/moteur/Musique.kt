@@ -11,6 +11,13 @@ class Morceau(val fichier: Fichier) {
     /** Tags que l'utilisateur ou le nom du fichier propose, pas encore inscrits. */
     var proposes: Tags = emptyMap()
 
+    /** Le fichier contient une image. */
+    var illustre = false
+    var pochette: ChoixPochette? = null
+
+    /** Change à chaque lecture et à chaque écriture. La taille ne suffit pas : l'étiquette a de la place libre. */
+    var lecture = 0L
+
     val chemin get() = fichier.chemin
     val nom get() = fichier.nom
     val ecrivable get() = son != Son.AUTRE
@@ -19,10 +26,14 @@ class Morceau(val fichier: Fichier) {
 
 fun lireMorceau(f: File): Morceau = Morceau(Fichier(f, Lieux.volumeDe(f)).also { it.taille = f.length(); it.modif = heureLocale(f.lastModified()) }).also(::relire)
 
+private val lectures = java.util.concurrent.atomic.AtomicLong()
+
 private fun relire(m: Morceau) {
+    m.lecture = lectures.incrementAndGet()
     val x = try { lireTags(m.chemin) } catch (_: IOException) { LectureTags(Son.AUTRE, emptyMap()) }
     m.son = x.son
     m.tags = x.tags
+    m.illustre = x.pochette != null
 }
 
 /** Les fichiers des applications (messages vocaux, sonneries) ne sont pas de la musique à trier. */
@@ -46,7 +57,7 @@ val MODELES_LECTURE = listOf(
     "{titre}" to "Titre seul",
 )
 private val PAR_CLE = mapOf("titre" to Tag.TITRE, "artiste" to Tag.ARTISTE, "album" to Tag.ALBUM, "piste" to Tag.PISTE, "annee" to Tag.ANNEE)
-private val RE_PUB = Regex("[(\\[](?:official|officiel|clip|lyrics?|paroles|audio|vid[eé]o|hd|hq|4k|music video)[^)\\]]*[)\\]]", RegexOption.IGNORE_CASE)
+internal val RE_PUB = Regex("[(\\[](?:official|officiel|clip|lyrics?|paroles|audio|vid[eé]o|hd|hq|4k|music video)[^)\\]]*[)\\]]", RegexOption.IGNORE_CASE)
 private val RE_PISTE = Regex("^([0-9]{1,3})(\\s*[.)_-]\\s*|\\s+)(?=\\S)")
 private val RE_SEPARE = Regex("[.)-]\\s+$")
 private val RE_VOCAL = Regex("^(?:AUD|PTT)-[0-9]{8}")
@@ -109,8 +120,14 @@ fun tagsDuNom(nom: String, modele: String = AUTO): Tags {
     return if (r[Tag.TITRE]!!.any { it.isLetter() }) r else emptyMap()
 }
 
+fun pochetteDe(f: File): Pochette? = try { lireTags(f).pochette } catch (_: IOException) { null }
+
+/** Oublie ce qui était proposé et pas encore inscrit. */
+fun oublier(l: List<Morceau>) = l.forEach { it.proposes = emptyMap(); it.pochette = null }
+
 /** Prépare les tags lus dans les noms. Un tag déjà rempli n'est changé que si [remplacer]. */
 fun proposerTags(l: List<Morceau>, modele: String, remplacer: Boolean) {
+    oublier(l)
     for (m in l) m.proposes = if (!m.ecrivable) emptyMap() else tagsDuNom(m.nom, modele).filter { (k, v) ->
         v != m.t(k) && (m.t(k).isEmpty() || remplacer && !(k == Tag.PISTE && m.t(k).substringBefore('/').trim().toIntOrNull() == v.toIntOrNull()))
     }
@@ -137,18 +154,24 @@ fun inscrireTags(lot: List<Morceau>, progression: Progression, stop: Stop): Pair
 private fun inscrire(m: Morceau, j: Journal, i: Int): Boolean {
     val p = m.chemin
     val avant = lireTags(p)
-    val champs = m.proposes.mapValues { it.value.trim() }.filter { (k, v) -> v != avant.tags[k].orEmpty() }
-    if (champs.isEmpty()) return false
+    val champs = m.proposes.mapValues { (k, v) -> normal(k, v) }.filter { (k, v) -> v != avant.tags[k].orEmpty() }
+    val image = m.pochette?.takeIf { x -> if (x.neuve == null) avant.pochette != null else avant.pochette?.donnees?.contentEquals(x.neuve.donnees) != true }
+    if (champs.isEmpty() && image == null) return false
     val neuf = File(p.parentFile, ".mediasort-${System.nanoTime()}.tmp")
     try {
-        ecrireTags(p, champs, neuf)
+        ecrireTags(p, champs, neuf, image)
         // relu et comparé avant de prendre la place de l'original
         val apres = lireTags(neuf)
-        if (apres.son != avant.son || Tag.entries.any { apres.tags[it].orEmpty() != (champs[it] ?: avant.tags[it].orEmpty()) })
+        val voulue = if (image == null) avant.pochette else image.neuve
+        val memeImage = if (voulue == null) apres.pochette == null else apres.pochette?.donnees?.contentEquals(voulue.donnees) == true
+        if (apres.son != avant.son || !memeImage || Tag.entries.any { apres.tags[it].orEmpty() != (champs[it] ?: avant.tags[it].orEmpty()) })
             throw IOException("les tags n’ont pas pu être inscrits, fichier laissé tel quel")
         j.remplacerPar(p, neuf, i)
         m.tags = apres.tags
+        m.illustre = apres.pochette != null
+        m.lecture = lectures.incrementAndGet()
         m.proposes = emptyMap()
+        m.pochette = null
         m.fichier.taille = p.length()
     } finally {
         neuf.delete()

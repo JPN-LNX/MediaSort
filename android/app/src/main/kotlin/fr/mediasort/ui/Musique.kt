@@ -3,7 +3,6 @@ package fr.mediasort.ui
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material3.*
@@ -12,41 +11,35 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import fr.mediasort.moteur.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 
-/** Trier la musique : quatre étapes indépendantes, dans l'ordre où elles servent d'habitude. */
+enum class Atelier { MODIFIER, CONTROLER, INTERNET, REMPLIR, NETTOYER, RENOMMER, RANGER }
+
+/** Les écrans de musique travaillent tous sur la même liste, lue une seule fois. */
 @Composable
-fun EcranMusique(m: Modele, onglet: Int) {
+fun EcranMusique(m: Modele, atelier: Atelier) {
     LaunchedEffect(Unit) { m.chercherMusique() }
-    var vue by rememberSaveable { mutableIntStateOf(onglet) }
-    val l = m.musique ?: return Page("Trier la musique", m::retour) {}
-    if (l.isEmpty()) return Page("Trier la musique", m::retour) { Vide("Aucune musique dans « ${m.nomDossier(m.racine)} ».") }
-    val onglets: @Composable () -> Unit = {
-        // deux lignes : les quatre choix restent visibles sans faire défiler
-        for (ligne in listOf(0 to "Remplir les tags", 1 to "Modifier les tags", 2 to "Renommer", 3 to "Ranger").chunked(2))
-            Row(Modifier.padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) {
-                for ((v, t) in ligne) FilterChip(v == vue, { vue = v }, { Text(t, Modifier.padding(vertical = 8.dp)) }, Modifier.weight(1f))
-            }
-    }
-    key(vue) {
-        when (vue) {
-            0 -> TagsDesNoms(m, l, onglets)
-            1 -> TagsALaMain(m, l, onglets)
-            2 -> NomsDesTags(m, l, onglets)
-            else -> RangerMusique(m, l, onglets)
-        }
+    val l = m.musique ?: return Page("Musique", m::retour) {}
+    if (l.isEmpty()) return Page("Musique", m::retour) { Vide("Aucune musique dans « ${m.nomDossier(m.racine)} ».") }
+    when (atelier) {
+        Atelier.MODIFIER -> TagsALaMain(m, l)
+        Atelier.CONTROLER -> ControlerTags(m, l)
+        Atelier.INTERNET -> ChoisirAlbum(m, l)
+        Atelier.REMPLIR -> TagsDesNoms(m, l)
+        Atelier.NETTOYER -> NettoyerTags(m, l)
+        Atelier.RENOMMER -> NomsDesTags(m, l)
+        Atelier.RANGER -> RangerMusique(m, l)
     }
 }
 
 private fun resume(x: Tags) = listOf(Tag.PISTE, Tag.TITRE, Tag.ARTISTE, Tag.ALBUM, Tag.ANNEE).mapNotNull { x[it] }.joinToString(" · ")
 
 @Composable
-private fun TagsDesNoms(m: Modele, l: List<Morceau>, onglets: @Composable () -> Unit) {
+private fun TagsDesNoms(m: Modele, l: List<Morceau>) {
     var modele by rememberSaveable { mutableStateOf(AUTO) }
     var remplacer by rememberSaveable { mutableStateOf(false) }
     var exclus by remember { mutableStateOf<Set<Morceau>>(emptySet()) }
@@ -55,10 +48,9 @@ private fun TagsDesNoms(m: Modele, l: List<Morceau>, onglets: @Composable () -> 
     val liste = remember(l, m.version, modele, remplacer) { proposerTags(l, modele, remplacer); l.filter { it.proposes.isNotEmpty() } }
     val lignes = liste.map { it to it.proposes }
     val lot = liste.filter { it !in exclus }
-    Page("Trier la musique", m::retour, bas = {
+    Page("Remplir les tags", m::retour, bas = {
         GrosBouton(if (lot.isEmpty()) "Rien à remplir" else "Remplir les tags de ${fichiers(lot.size)}", lot.isNotEmpty()) { confirmer = true }
     }) {
-        onglets()
         Reglage("Le nom contient", MODELES_LECTURE.first { it.first == modele }.second, Modifier.padding(16.dp, 8.dp, 16.dp, 0.dp)) { choix = true }
         Interrupteur("Remplacer aussi les tags déjà remplis", remplacer, Modifier.padding(horizontal = 16.dp)) { remplacer = it }
         if (liste.isEmpty()) return@Page Vide("Rien à ajouter : les tags sont déjà remplis, ou les noms ne correspondent pas à ce modèle.")
@@ -84,24 +76,22 @@ private fun TagsDesNoms(m: Modele, l: List<Morceau>, onglets: @Composable () -> 
 }
 
 @Composable
-private fun TagsALaMain(m: Modele, l: List<Morceau>, onglets: @Composable () -> Unit) {
-    var coches by remember { mutableStateOf<Set<Morceau>>(emptySet()) }
-    var editer by remember { mutableStateOf<List<Morceau>?>(null) }
+private fun TagsALaMain(m: Modele, l: List<Morceau>) {
     m.version
     val libres = remember(l) { l.filter { it.ecrivable } }
-    val lot = libres.filter { it in coches }
-    Page("Trier la musique", m::retour, bas = {
-        GrosBouton(if (lot.isEmpty()) "Cochez des morceaux" else "Modifier les tags de ${fichiers(lot.size)}", lot.isNotEmpty()) { editer = lot }
+    val lot = libres.filter { it in m.morceauxCoches }
+    Page("Modifier les tags", m::retour, bas = {
+        GrosBouton(if (lot.isEmpty()) "Cochez des morceaux" else "Modifier les tags de ${fichiers(lot.size)}", lot.isNotEmpty()) { m.aller(Ecran.EditerTags(lot)) }
     }) {
-        onglets()
         val refuses = l.size - libres.size
-        Note("Touchez un morceau pour changer ses tags, ou cochez-en plusieurs pour leur donner le même album ou le même artiste." +
+        Note("Touchez un morceau pour changer ses tags, ou cochez-en plusieurs pour leur donner le même album, le même artiste ou la même pochette." +
             if (refuses > 0) " ${nombre(refuses, "fichier")} d’un format sans tags, ou abîmé, ${if (refuses > 1) "ne sont pas montrés" else "n’est pas montré"}." else "")
         if (libres.isEmpty()) return@Page
-        ToutCocher(lot.size, libres.size) { coches = if (it) libres.toSet() else emptySet() }
+        ToutCocher(lot.size, libres.size) { m.morceauxCoches = if (it) libres.toSet() else emptySet() }
         LazyColumn(Modifier.weight(1f)) {
-            items(libres.map { it to it.tags }, key = { it.first.chemin.path }) { (x, tags) ->
-                Ligne(x.chemin, x in coches, { coches = if (x in coches) coches - x else coches + x }, { editer = listOf(x) }) {
+            items(libres.map { Triple(it, it.tags, it.lecture) }, key = { it.first.chemin.path }) { (x, tags, lecture) ->
+                val coche = x in m.morceauxCoches
+                Ligne(x.chemin, coche, { m.morceauxCoches = if (coche) m.morceauxCoches - x else m.morceauxCoches + x }, { m.aller(Ecran.EditerTags(listOf(x))) }, variante = lecture) {
                     Nom(x.nom)
                     Petit(resume(tags).ifEmpty { "Aucun tag" }, if (tags.isEmpty()) Couleurs.brique else Couleurs.gris)
                 }
@@ -109,51 +99,32 @@ private fun TagsALaMain(m: Modele, l: List<Morceau>, onglets: @Composable () -> 
             }
         }
     }
-    editer?.let { x -> DialogueTags(x, { editer = null }) { champs -> x.forEach { it.proposes = champs }; m.ecrireTags(x) } }
-}
-
-/** Un seul morceau : un champ vidé est effacé. Plusieurs : seuls les champs touchés changent. */
-@Composable
-private fun DialogueTags(l: List<Morceau>, fermer: () -> Unit, choisir: (Tags) -> Unit) {
-    val seul = l.size == 1
-    val depart = remember { Tag.entries.associateWith { k -> l.map { it.t(k) }.distinct().singleOrNull() } }
-    val saisie = remember { mutableStateMapOf<Tag, String>().apply { depart.forEach { (k, v) -> put(k, v ?: "") } } }
-    val change = Tag.entries.filter { saisie[it]!!.trim() != depart[it].orEmpty() }
-    val piste = saisie[Tag.PISTE]!!.trim()
-    val pisteBonne = piste.isEmpty() || Tag.PISTE !in change || Regex("[0-9]{1,3}(/[0-9]{1,3})?").matches(piste)
-    Dialogue(if (seul) "Tags du morceau" else "Tags de ${fichiers(l.size)}", "Enregistrer", fermer, change.isNotEmpty() && pisteBonne,
-        action = { choisir(change.associateWith { saisie[it]!!.trim() }) }) {
-        Petit(if (seul) l[0].nom else "Seuls les champs que vous changez seront inscrits, dans tous ces fichiers.")
-        for (k in Tag.entries) if (seul || k != Tag.TITRE && k != Tag.PISTE) OutlinedTextField(saisie[k]!!, { saisie[k] = it }, Modifier.fillMaxWidth(), singleLine = true,
-            label = { Text(k.titre) }, placeholder = { if (depart[k] == null) Text("Plusieurs valeurs") },
-            keyboardOptions = if (k == Tag.ANNEE) KeyboardOptions(keyboardType = KeyboardType.Number) else KeyboardOptions.Default)
-        if (!pisteBonne) Petit("Le numéro de piste s’écrit 3 ou 3/12.", Couleurs.brique)
-    }
 }
 
 @Composable
-private fun NomsDesTags(m: Modele, l: List<Morceau>, onglets: @Composable () -> Unit) {
+private fun NomsDesTags(m: Modele, l: List<Morceau>) {
     var modele by rememberSaveable { mutableStateOf(MODELES_MORCEAU[0].first) }
     var exclus by remember { mutableStateOf<Set<Morceau>>(emptySet()) }
     var choix by remember { mutableStateOf(false) }
     var confirmer by remember { mutableStateOf(false) }
-    val liste by produceState<List<Morceau>?>(null, l, m.version, modele) {
-        value = withContext(Dispatchers.IO) { planifierNomsMusique(l, modele); l.filter { it.fichier.nouveau.isNotEmpty() } }
+    // le nouveau nom fait partie de la liste : sans lui, changer de modèle ne rafraîchirait rien
+    val liste by produceState<List<Pair<Morceau, String>>?>(null, l, m.version, modele) {
+        value = withContext(Dispatchers.IO) { planifierNomsMusique(l, modele); l.map { it to it.fichier.nouveau }.filter { it.second.isNotEmpty() } }
     }
-    val x = liste.orEmpty()
+    val noms = liste.orEmpty()
+    val x = noms.map { it.first }
     val lot = x.filter { it !in exclus }
     val sans = remember(l, m.version) { l.count { it.t(Tag.TITRE).isEmpty() } }
-    Page("Trier la musique", m::retour, bas = {
+    Page("Renommer les morceaux", m::retour, bas = {
         GrosBouton(if (lot.isEmpty()) "Rien à renommer" else "Renommer ${fichiers(lot.size)}", lot.isNotEmpty()) { confirmer = true }
     }) {
-        onglets()
         Reglage("Nouveau nom", MODELES_MORCEAU.first { it.first == modele }.second, Modifier.padding(16.dp, 8.dp, 16.dp, 0.dp)) { choix = true }
         if (sans > 0) Note("${fichiers(sans)} sans titre ${if (sans > 1) "garderont leur nom" else "gardera son nom"}.")
         if (liste == null) return@Page
         if (x.isEmpty()) return@Page Vide("Les noms sont déjà bons, ou les tags sont vides.")
         ToutCocher(lot.size, x.size) { exclus = if (it) emptySet() else x.toSet() }
         LazyColumn(Modifier.weight(1f)) {
-            items(x.map { it to it.fichier.nouveau }, key = { it.first.chemin.path }) { (f, nouveau) ->
+            items(noms, key = { it.first.chemin.path }) { (f, nouveau) ->
                 val change = { exclus = if (f in exclus) exclus - f else exclus + f }
                 Ligne(f.chemin, f !in exclus, change, change) { Petit(f.nom); Nom(nouveau) }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -168,7 +139,7 @@ private fun NomsDesTags(m: Modele, l: List<Morceau>, onglets: @Composable () -> 
 }
 
 @Composable
-private fun RangerMusique(m: Modele, l: List<Morceau>, onglets: @Composable () -> Unit) {
+private fun RangerMusique(m: Modele, l: List<Morceau>) {
     var dest by rememberSaveable { mutableStateOf("") }
     var vider by rememberSaveable { mutableStateOf(true) }
     var confirmer by remember { mutableStateOf(false) }
@@ -176,11 +147,10 @@ private fun RangerMusique(m: Modele, l: List<Morceau>, onglets: @Composable () -
     val plan by produceState<List<Etape>?>(null, l, m.version, d) { value = null; value = withContext(Dispatchers.IO) { planifierMusique(l, d) } }
     val p = plan
     val lot = p.orEmpty().filter { it.etat == Etat.DEPLACER }
-    Page("Trier la musique", m::retour, bas = if (p == null) null else ({
+    Page("Ranger la musique", m::retour, bas = if (p == null) null else ({
         Interrupteur("Retirer les dossiers devenus vides", vider) { vider = it }
         GrosBouton(if (lot.isEmpty()) "Rien à ranger" else "Ranger ${fichiers(lot.size)}", lot.isNotEmpty()) { confirmer = true }
     })) {
-        onglets()
         Reglage("Ranger dans", m.nomDossier(d), Modifier.padding(16.dp, 8.dp, 16.dp, 0.dp)) { m.aller(Ecran.ChoixDossier("Ranger dans", d) { dest = it.path }) }
         if (p == null) return@Page Vide("Préparation…")
         val n = p.groupingBy { it.etat }.eachCount()

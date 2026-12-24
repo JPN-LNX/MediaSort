@@ -30,6 +30,9 @@ import androidx.compose.ui.layout.ContentScale
 import fr.mediasort.moteur.COTE_ANALYSE
 import fr.mediasort.moteur.Decodeur
 import fr.mediasort.moteur.Gris
+import fr.mediasort.moteur.MUSIQUES
+import fr.mediasort.moteur.Pochette
+import fr.mediasort.moteur.pochetteDe
 import fr.mediasort.moteur.PHOTOS
 import fr.mediasort.moteur.Signature
 import fr.mediasort.moteur.VIDEOS
@@ -53,6 +56,36 @@ private val cache = object : LruCache<String, Bitmap>((Runtime.getRuntime().maxM
 }
 private val places = Semaphore(3)
 private val BOITES = setOf(".heic", ".heif", ".avif")
+
+/** Image contenue dans un morceau de musique. */
+fun imageDe(t: ByteArray, cote: Int): Bitmap? {
+    val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(t, 0, t.size, o)
+    if (o.outWidth <= 0) return null
+    o.inSampleSize = 1
+    while (maxOf(o.outWidth, o.outHeight) / (o.inSampleSize * 2) >= cote) o.inSampleSize *= 2
+    o.inJustDecodeBounds = false
+    return BitmapFactory.decodeByteArray(t, 0, t.size, o)
+}
+
+private const val COTE_POCHETTE = 1200
+
+/** Une image choisie sur le téléphone, réduite et enregistrée en JPEG : une pochette n'a pas besoin de plus. */
+fun preparerPochette(c: android.content.Context, u: android.net.Uri): Pochette? {
+    val tmp = File.createTempFile("pochette", ".img", c.cacheDir)
+    return try {
+        (c.contentResolver.openInputStream(u) ?: return null).use { e -> tmp.outputStream().use { e.copyTo(it) } }
+        var b = decoder(tmp, COTE_POCHETTE) ?: return null
+        val k = COTE_POCHETTE.toFloat() / maxOf(b.width, b.height)
+        if (k < 1) b = Bitmap.createScaledBitmap(b, (b.width * k).roundToInt().coerceAtLeast(1), (b.height * k).roundToInt().coerceAtLeast(1), true)
+        // le JPEG n'a pas de transparence : fond blanc
+        val fond = Bitmap.createBitmap(b.width, b.height, Bitmap.Config.ARGB_8888)
+        android.graphics.Canvas(fond).apply { drawColor(android.graphics.Color.WHITE); drawBitmap(b, 0f, 0f, null) }
+        val s = java.io.ByteArrayOutputStream()
+        fond.compress(Bitmap.CompressFormat.JPEG, 90, s)
+        Pochette(s.toByteArray())
+    } catch (_: IOException) { null } catch (_: SecurityException) { null } catch (_: OutOfMemoryError) { null } finally { tmp.delete() }
+}
 
 /** Photo réduite, remise dans le bon sens. */
 private fun decoder(f: File, cote: Int): Bitmap? {
@@ -177,13 +210,13 @@ object DecodeurAndroid : Decodeur {
 }
 
 @Composable
-fun Vignette(f: File, modifier: Modifier = Modifier, cote: Int = 160, entiere: Boolean = false) {
+fun Vignette(f: File, modifier: Modifier = Modifier, cote: Int = 160, entiere: Boolean = false, variante: Long = 0) {
     val e = extension(f.name)
-    val image by produceState<Bitmap?>(cache.get("$cote ${f.path}"), f.path) {
-        val cle = "$cote ${f.path}"
-        value = cache.get(cle) ?: if (e !in PHOTOS && e !in VIDEOS) null else withContext(Dispatchers.IO) {
+    val image by produceState<Bitmap?>(cache.get("$cote $variante ${f.path}"), f.path, variante) {
+        val cle = "$cote $variante ${f.path}"
+        value = cache.get(cle) ?: if (e !in PHOTOS && e !in VIDEOS && e !in MUSIQUES) null else withContext(Dispatchers.IO) {
             places.withPermit {
-                try { decoder(f, cote) } catch (_: OutOfMemoryError) { null }
+                try { if (e in MUSIQUES) pochetteDe(f)?.let { imageDe(it.donnees, cote) } else decoder(f, cote) } catch (_: OutOfMemoryError) { null }
             }
         }?.also { cache.put(cle, it) }
     }
