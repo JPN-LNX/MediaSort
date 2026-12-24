@@ -1,7 +1,7 @@
 """MediaSort - fenêtre « Trier la musique »."""
 import os
 
-from PyQt5.QtCore import Qt, QUrl
+from PyQt5.QtCore import Qt, QTimer, QUrl
 from PyQt5.QtGui import QBrush, QColor, QDesktopServices
 from PyQt5.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, QFileDialog, QGridLayout, QHBoxLayout,
                              QLabel, QLineEdit, QMessageBox, QPushButton, QTableWidget, QTableWidgetItem,
@@ -164,8 +164,9 @@ class Deplacer(QDialog):
 
 
 class Musique(QDialog):
-    def __init__(self, racine, recursif, confirmer, parent=None):
+    def __init__(self, racine, recursif, confirmer, parent=None, ranger=None):
         super().__init__(parent)
+        self.direct = ranger            # étape à ouvrir tout de suite, s'il y en a une
         self.setWindowTitle('Trier la musique')
         self.setWindowFlag(Qt.WindowMaximizeButtonHint)
         self.resize(1180, 680)
@@ -237,6 +238,12 @@ class Musique(QDialog):
         self.m = r
         self.remplir()
         return True
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        if self.direct is not None and self.b_ranger.isEnabled():
+            QTimer.singleShot(0, lambda d=self.direct: self.deplacer(d))
+        self.direct = None
 
     def remplir(self):
         self.table.blockSignals(True)
