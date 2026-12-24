@@ -15,7 +15,7 @@ from PyQt5.QtWidgets import (QAbstractItemView, QAction, QApplication, QCheckBox
 from . import core, doublons, outils, propositions
 from .accueil import Accueil
 
-VERSION = '2.3.2'
+VERSION = '2.3.3'
 COLS = ['', 'Nom actuel', 'Prise de vue', 'Date du nom', 'Modification', 'Création', 'Problème de date', 'Nouveau nom',
         'Date retenue', 'Dossier', 'Lieu', 'Correction proposée']
 C_COCHE, C_NOM, C_PRISE, C_DNOM, C_MODIF, C_CREA, C_ANO, C_NOUV, C_RET, C_DOS, C_LIEU, C_PROP = range(12)
@@ -1198,7 +1198,11 @@ def main():
     p.setPointSizeF(max(10.5, p.pointSizeF()))
     app.setFont(p)
     app.setDesktopFileName('mediasort')
-    app.setWindowIcon(QIcon.fromTheme('mediasort'))
+    # les PNG directement : ni le thème de base ni le module SVG de Qt ne sont toujours installés
+    icone = QIcon()
+    for n in (16, 24, 32, 48, 64, 128, 256):
+        icone.addFile(f'/usr/share/icons/hicolor/{n}x{n}/apps/mediasort.png')
+    app.setWindowIcon(icone)
     f = Fenetre(sys.argv[1] if len(sys.argv) > 1 and os.path.isdir(sys.argv[1]) else None)
     f.show()
     sys.exit(app.exec_())
