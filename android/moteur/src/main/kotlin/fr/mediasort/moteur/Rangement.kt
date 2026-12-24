@@ -50,7 +50,7 @@ fun dossierCible(f: Fichier, modele: String, racine: File, dest: File): File {
     return d
 }
 
-private fun memeContenu(a: File, b: File) = try { a.length() == b.length() && empreinte(a) == empreinte(b) } catch (_: IOException) { false }
+internal fun memeContenu(a: File, b: File) = try { a.length() == b.length() && empreinte(a) == empreinte(b) } catch (_: IOException) { false }
 
 fun planifierRangement(fichiers: List<Fichier>, dest: File, modele: String, racine: File): List<Etape> {
     val libres = fichiers.filter { !Lieux.dApplication(it.chemin) }       // une application ne retrouverait plus les siens
@@ -88,7 +88,7 @@ fun ranger(plan: List<Etape>, racine: File, vider: Boolean, progression: Progres
                 sources += a.parentFile!!
                 e.fichier.chemin = e.cible
                 ok++
-                File(a.path + ".xmp").let { if (it.isFile) j.bouger(it, File(e.cible.path + ".xmp")) }
+                suivre(a, e.cible, j)
             } catch (x: IOException) {
                 erreurs += "${a.name} : ${x.raison()}"
             }

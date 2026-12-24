@@ -27,7 +27,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import fr.mediasort.moteur.COTE_ANALYSE
 import fr.mediasort.moteur.Decodeur
+import fr.mediasort.moteur.Gris
 import fr.mediasort.moteur.PHOTOS
 import fr.mediasort.moteur.Signature
 import fr.mediasort.moteur.VIDEOS
@@ -108,6 +110,19 @@ fun signer(f: File): Signature? = try {
         val s = signature(reduireGris(px, b.width, b.height), b.width, b.height)
         val gris = IntArray(px.size) { i -> px[i].let { ((it shr 16 and 255) * 11 + (it shr 8 and 255) * 16 + (it and 255) * 5) / 32 } }
         s?.let { Signature(it.bits, o.outWidth.toLong() * o.outHeight, it.ratio, nettete(gris, b.width, b.height), zonesNettes(gris, b.width, b.height)) }
+    }
+} catch (_: OutOfMemoryError) {
+    null
+}
+
+/** Photo réduite en gris, pour juger si elle est floue ou trop sombre. */
+fun grisDe(f: File): Gris? = try {
+    decoder(f, COTE_ANALYSE)?.let { b ->
+        val e = minOf(1f, COTE_ANALYSE.toFloat() / maxOf(b.width, b.height))
+        val x = Bitmap.createScaledBitmap(b, maxOf(1, (b.width * e).roundToInt()), maxOf(1, (b.height * e).roundToInt()), true)
+        val px = IntArray(x.width * x.height)
+        x.getPixels(px, 0, x.width, 0, 0, x.width, x.height)
+        Gris(IntArray(px.size) { i -> px[i].let { ((it shr 16 and 255) * 11 + (it shr 8 and 255) * 16 + (it and 255) * 5) / 32 } }, x.width, x.height)
     }
 } catch (_: OutOfMemoryError) {
     null

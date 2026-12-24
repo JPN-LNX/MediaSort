@@ -149,6 +149,23 @@ class Journal(titre: String) : Closeable {
     fun noterOriginal(f: File, original: File?) = noter("date", "fichier" to f.path, "original" to (original?.path ?: ""))
     fun noterEmpreinte(f: File) = noter("date_ok", "fichier" to f.path, "empreinte" to empreinte(f))
 
+    /**
+     * [neuf] prend la place de [f]. Seule la partie changée de l'ancien fichier est gardée : une étiquette de quelques
+     * kilo-octets, pas le morceau entier.
+     */
+    fun remplacerPar(f: File, neuf: File, n: Int) {
+        val (debut, fin) = partiesCommunes(f, neuf)
+        val garde = File(File(dossierOriginaux(), nom), "%06d.morceau".format(n))
+        garde.parentFile!!.mkdirs()
+        RandomAccessFile(f, "r").use { r ->
+            FileOutputStream(garde).use { s -> copier(r, debut, r.length() - fin - debut, s); s.fd.sync() }
+        }
+        noter("morceau", "fichier" to f.path, "ancien" to garde.path, "pos" to debut, "taille" to neuf.length() - fin - debut,
+            "avant" to empreinte(f), "apres" to empreinte(neuf))
+        neuf.setLastModified(f.lastModified())
+        Files.move(neuf.toPath(), f.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+    }
+
     fun dater(f: File, ms: Long) {
         noter("mtime", "fichier" to f.path, "avant" to f.lastModified(), "apres" to ms)
         if (!f.setLastModified(ms)) throw IOException("le téléphone refuse de changer la date du fichier")
@@ -158,6 +175,75 @@ class Journal(titre: String) : Closeable {
         s.close()
         if (vide) chemin.delete()
     }
+}
+
+/** Nombre d'octets identiques au début et à la fin des deux fichiers. */
+private fun partiesCommunes(a: File, b: File): Pair<Long, Long> = RandomAccessFile(a, "r").use { x ->
+    RandomAccessFile(b, "r").use { y ->
+        val max = minOf(x.length(), y.length())
+        val ta = ByteArray(1 shl 18)
+        val tb = ByteArray(1 shl 18)
+        var debut = 0L
+        while (debut < max) {
+            val n = minOf(max - debut, ta.size.toLong()).toInt()
+            x.seek(debut); x.readFully(ta, 0, n)
+            y.seek(debut); y.readFully(tb, 0, n)
+            val i = (0 until n).firstOrNull { ta[it] != tb[it] }
+            debut += i ?: n
+            if (i != null) break
+        }
+        var fin = 0L
+        while (fin < max - debut) {
+            val n = minOf(max - debut - fin, ta.size.toLong()).toInt()
+            x.seek(x.length() - fin - n); x.readFully(ta, 0, n)
+            y.seek(y.length() - fin - n); y.readFully(tb, 0, n)
+            val i = (0 until n).firstOrNull { ta[n - 1 - it] != tb[n - 1 - it] }
+            fin += i ?: n
+            if (i != null) break
+        }
+        debut to fin
+    }
+}
+
+internal fun copier(r: RandomAccessFile, pos: Long, taille: Long, s: java.io.OutputStream) {
+    val t = ByteArray(1 shl 18)
+    r.seek(pos)
+    var reste = taille
+    while (reste > 0) {
+        val n = r.read(t, 0, minOf(reste, t.size.toLong()).toInt())
+        if (n < 0) throw IOException("fichier incomplet")
+        s.write(t, 0, n)
+        reste -= n
+    }
+}
+
+/** Remet l'ancienne partie d'un fichier modifié par [Journal.remplacerPar]. */
+private fun remettreMorceau(f: File, o: JSONObject) {
+    val garde = File(o.getString("ancien"))
+    val actuel = empreinte(f)
+    if (actuel != o.getString("avant")) {
+        if (actuel != o.getString("apres")) throw IOException("modifié depuis, laissé tel quel")
+        if (!garde.isFile) throw IOException("la copie de l’original a été effacée")
+        val tmp = File(f.parentFile, ".mediasort-${System.nanoTime()}.tmp")
+        try {
+            RandomAccessFile(f, "r").use { r ->
+                FileOutputStream(tmp).use { s ->
+                    val pos = o.getLong("pos")
+                    val suite = pos + o.getLong("taille")
+                    copier(r, 0, pos, s)
+                    garde.inputStream().use { it.copyTo(s) }
+                    copier(r, suite, r.length() - suite, s)
+                    s.fd.sync()
+                }
+            }
+            if (empreinte(tmp) != o.getString("avant")) throw IOException("l’original n’a pas pu être reconstitué")
+            tmp.setLastModified(f.lastModified())
+            Files.move(tmp.toPath(), f.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+        } finally {
+            tmp.delete()
+        }
+    }
+    garde.delete()
 }
 
 fun dossierJournaux() = File(Lieux.base, "journaux")
@@ -233,6 +319,12 @@ fun annuler(journal: File, progression: Progression = { _, _, _ -> }): Annulatio
                         remplacer(f, src)
                     }
                     src.delete()
+                    faits += f.path
+                    touches += f
+                }
+                "morceau" -> {
+                    if (!f.isFile) throw IOException("introuvable")
+                    remettreMorceau(f, o)
                     faits += f.path
                     touches += f
                 }

@@ -73,6 +73,10 @@ private fun Application(m: Modele) {
             Ecran.Sauvegarde -> EcranSauvegarde(m)
             Ecran.Abimes -> EcranAbimes(m)
             Ecran.Tous -> EcranTous(m)
+            Ecran.Place -> EcranPlace(m)
+            Ecran.Ratees -> EcranRatees(m)
+            Ecran.Lieu -> EcranLieu(m)
+            Ecran.Musique -> EcranMusique(m)
             Ecran.Corbeille -> EcranCorbeille(m)
             Ecran.Aide -> EcranAide(m)
             is Ecran.Detail -> EcranDetail(m, e.f)
@@ -172,6 +176,10 @@ private val BOUTONS = listOf(
     Bouton("Voir sur une carte", Icons.Outlined.Map, Ecran.Carte, MEDIAS),
     Bouton("Vérifier une sauvegarde", Icons.Outlined.VerifiedUser, Ecran.Sauvegarde, "Tous les fichiers"),
     Bouton("Fichiers abîmés", Icons.Outlined.BrokenImage, Ecran.Abimes, "Photos, vidéos, musique, documents, archives"),
+    Bouton("Faire de la place", Icons.Outlined.CleaningServices, Ecran.Place, "Tous les fichiers"),
+    Bouton("Trier les photos ratées", Icons.Outlined.BlurOn, Ecran.Ratees, "Photos"),
+    Bouton("Ajouter un lieu", Icons.Outlined.AddLocationAlt, Ecran.Lieu, "Photos"),
+    Bouton("Trier la musique", Icons.Outlined.LibraryMusic, Ecran.Musique, "Musique"),
     Bouton("Voir tous les fichiers", Icons.Outlined.GridView, Ecran.Tous),
 )
 
@@ -247,21 +255,22 @@ private fun EcranAide(m: Modele) = Page("Aide", m::retour) {
             "Pourquoi une date est-elle fausse ?" to "L’horloge de l’appareil était mal réglée, la photo a été numérisée, ou une copie a changé la date du fichier. MediaSort compare la date inscrite dans la photo, le nom du fichier et celui du dossier. Si une photo est datée très loin de ses voisines numérotées, elle est signalée aussi.",
             "Quelle photo garder ?" to "Quand des photos se ressemblent, « Comparer côte à côte » les montre deux par deux. MediaSort propose la plus grande, puis la plus nette. C’est vous qui choisissez : rien n’est coché d’avance.",
             "Et mes photos WhatsApp ?" to "WhatsApp et les autres applications cherchent leurs fichiers à un endroit précis. MediaSort ne les renomme pas, ne les range pas et ne les coche jamais d’office. Vous pouvez leur donner une date.",
+            "Et ma musique ?" to "Un morceau porte des tags : titre, artiste, album, année, numéro et genre. MediaSort peut les remplir d’après le nom du fichier, ou renommer et ranger les fichiers d’après leurs tags. Le son ne change jamais.",
             "Google Photos" to "Google Photos sauvegarde d’office les photos de l’appareil photo, pas forcément celles des autres dossiers. Après un rangement, vérifiez dans ses réglages les dossiers sauvegardés.",
-            "Les limites" to "La date ne peut pas être inscrite dans les vidéos AVI, MKV et MTS, ni dans les images GIF et BMP. Un défaut au milieu d’une photo HEIC ou RAW peut échapper au contrôle des fichiers abîmés. Les fichiers cachés ne sont pas examinés.",
+            "Les limites" to "La date ne peut pas être inscrite dans les vidéos AVI, MKV et MTS, ni dans les images GIF et BMP. Le lieu s’ajoute aux photos JPEG, PNG, WebP et TIFF. Les tags s’écrivent dans les fichiers MP3, M4A, FLAC, OGG et OPUS. Une photo légèrement bougée peut passer pour nette. Un défaut au milieu d’une photo HEIC ou RAW peut échapper au contrôle des fichiers abîmés. Les fichiers cachés ne sont pas examinés.",
         )) Carton { Text(t, fontWeight = FontWeight.Bold, fontSize = 18.sp); Spacer(Modifier.height(4.dp)); Text(x) }
         val poids by produceState(0L, m.version) { value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { fr.mediasort.moteur.poidsOriginaux() } }
         if (poids > 0) Carton {
             Text("Originaux conservés : ${fr.mediasort.moteur.taille(poids)}", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-            Text("Copies gardées pour pouvoir annuler une correction de date.")
+            Text("Copies gardées pour pouvoir annuler une date, un lieu ou des tags.")
             var sur by remember { mutableStateOf(false) }
             Spacer(Modifier.height(8.dp))
             BoutonSimple("Effacer ces copies") { sur = true }
             if (sur) Dialogue("Effacer ces copies ?", "Oui, effacer", { sur = false }, action = {
                 m.lancer("Suppression", { _, _ -> fr.mediasort.moteur.dossierOriginaux().deleteRecursively() }) { m.version++ }
-            }) { Text("Vos photos ne sont pas touchées, mais certaines corrections de dates ne pourront plus être annulées.") }
+            }) { Text("Vos fichiers ne sont pas touchés, mais certaines dates, certains lieux et certains tags ne pourront plus être annulés.") }
         }
         Petit("Villes : GeoNames, licence CC BY 4.0. Contours des pays : Natural Earth, domaine public.")
-        Petit("MediaSort pour Android, version 1.8")
+        Petit("MediaSort pour Android, version 1.9")
     }
 }
