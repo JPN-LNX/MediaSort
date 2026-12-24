@@ -6,7 +6,9 @@ import gzip
 import json
 import math
 import os
+import re
 import threading
+import unicodedata
 from collections import defaultdict
 
 DONNEES = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'donnees')
@@ -81,3 +83,63 @@ def lieu(la, lo, rayon=30):
         if sum(_dedans(la, lo, a) for a in anneaux) % 2:
             return '', nom
     return '', ''
+
+
+RE_COORD = re.compile(r'^\s*(-?\d{1,2}(?:[.,]\d+)?)\s*°?\s*([NS]?)\s*[;,\s]\s*(-?\d{1,3}(?:[.,]\d+)?)\s*°?\s*([EWO]?)\s*$',
+                      re.I)
+_index = None
+
+
+def simplifier(t):
+    t = ''.join(c for c in unicodedata.normalize('NFD', t.lower()) if not unicodedata.combining(c))
+    t = re.sub(r"[^\w]+", ' ', t.replace('œ', 'oe')).strip()
+    return re.sub(r'^st(e?) ', r'saint\1 ', t)
+
+
+def coordonnees(t):
+    """« 48.8583, 2.2945 » -> (48.8583, 2.2945), sinon None."""
+    m = RE_COORD.match(t)
+    if not m:
+        return None
+    la, lo = float(m[1].replace(',', '.')), float(m[3].replace(',', '.'))
+    la, lo = -abs(la) if m[2].upper() == 'S' else la, -abs(lo) if m[4].upper() in ('W', 'O') and m[4] else lo
+    return (la, lo) if abs(la) <= 90 and abs(lo) <= 180 and (la or lo) else None
+
+
+def chercher(texte, maxi=40):
+    """Villes dont le nom correspond : exactes d'abord, puis les plus peuplées. « Vienne, France » fonctionne aussi."""
+    global _index
+    nom, _, pays = texte.partition(',')
+    q, pays = simplifier(nom), simplifier(pays)
+    if len(q) < 2:
+        return []
+    if _index is None:
+        _index = [(simplifier(v[0]), v) for v in villes()]
+    res = []
+    for n, v in _index:
+        if n == q:
+            rang = 0
+        elif n.startswith(q):
+            rang = 1
+        elif ' ' + q in n:
+            rang = 2
+        else:
+            continue
+        if pays and not simplifier(nom_pays(v[1])).startswith(pays) and v[1].lower() != pays:
+            continue
+        res.append((rang, -v[4], v))
+    res.sort(key=lambda x: x[:2])
+    return [v for _, _, v in res[:maxi]]
+
+
+def repere(v):
+    """Grande ville voisine, pour distinguer deux communes du même nom."""
+    mieux, dmin = '', 150
+    cos = max(0.05, math.cos(math.radians(v[2])))
+    for x in villes():
+        if x[4] < 100000:
+            break
+        d = KM * math.hypot(x[2] - v[2], (x[3] - v[3]) * cos)
+        if x is not v and d < dmin:
+            mieux, dmin = x[0], d
+    return f'à {dmin:.0f} km de {mieux}' if mieux else ''

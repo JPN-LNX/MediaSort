@@ -18,11 +18,16 @@ TACHES = [
     ('sauvegarde', 'Vérifier une sauvegarde', TOUS, 'Dit si une copie contient bien tous vos fichiers', '#3f7d58'),
     ('abimes', 'Fichiers abîmés', 'Photos, vidéos, musique, documents, archives',
      'Repère les fichiers qui ne s’ouvrent plus', '#3f7d58'),
+    ('place', 'Faire de la place', TOUS, 'Montre les fichiers les plus lourds et les vieilles vidéos', '#8a4b2a'),
+    ('ratees', 'Trier les photos ratées', 'Photos', 'Regroupe les floues, les trop sombres et les captures d’écran',
+     '#8a4b2a'),
+    ('lieu', 'Ajouter un lieu', MEDIAS, 'Place sur la carte les photos qui n’ont pas de lieu', '#3f7d58'),
+    ('musique', 'Trier la musique', 'Musique', 'Remplit les tags, renomme et range par artiste et album', '#6a4c93'),
     ('parcourir', 'Voir tous les fichiers', TOUS, 'Liste détaillée, avec toutes les options', '#6b6558'),
 ]
 
 
-def icone(cle, couleur, cote=52):
+def icone(cle, couleur, cote=44):
     """Pictogramme blanc sur fond de couleur, dessiné sur une grille de 48."""
     pix = QPixmap(cote * 2, cote * 2)
     pix.fill(Qt.transparent)
@@ -50,6 +55,26 @@ def icone(cle, couleur, cote=52):
         trait((11, 35), (11, 14), (20, 14), (23, 18), (37, 18), (37, 35), (11, 35))
         trait((24, 22), (24, 31))
         trait((20, 27.5), (24, 31), (28, 27.5))
+    elif cle == 'place':
+        trait((11, 14), (37, 14))
+        trait((11, 24), (29, 24))
+        trait((11, 34), (20, 34))
+    elif cle == 'ratees':
+        q.drawRoundedRect(QRectF(11, 14, 26, 21), 3, 3)
+        trait((19, 20), (29, 29))
+        trait((29, 20), (19, 29))
+    elif cle == 'lieu':
+        c = QPainterPath(QPointF(20, 38))
+        c.cubicTo(14, 30, 11, 26, 11, 21)
+        c.cubicTo(11, 9, 29, 9, 29, 21)
+        c.cubicTo(29, 26, 26, 30, 20, 38)
+        q.drawPath(c)
+        trait((36, 27), (36, 37))
+        trait((31, 32), (41, 32))
+    elif cle == 'musique':
+        q.drawEllipse(QPointF(16, 33), 4.5, 4)
+        q.drawEllipse(QPointF(32, 30), 4.5, 4)
+        trait((20.5, 33), (20.5, 14), (36.5, 11), (36.5, 30))
     elif cle == 'dossier':
         trait((11, 35), (11, 14), (20, 14), (23, 18), (37, 18), (37, 35), (11, 35))
         trait((11, 24), (37, 24))
@@ -90,18 +115,23 @@ class BoutonTache(QPushButton):
         self.setAccessibleName(titre)
         self.setAccessibleDescription(f'{concerne}. {texte}')
         self.setCursor(Qt.PointingHandCursor)
-        self.setMinimumSize(210, 172)
+        self.setMinimumSize(210, 118)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         i, t, c, d = QLabel(), QLabel(titre), QLabel(concerne), QLabel(texte)
         i.setPixmap(icone(cle, couleur))
         t.setStyleSheet('font-size: 13pt; font-weight: bold')
         c.setStyleSheet(f'color: {couleur}; font-weight: bold')
-        l = QVBoxLayout(self)
-        l.setContentsMargins(16, 16, 16, 14)
-        l.setSpacing(8)
+        l, h = QVBoxLayout(self), QHBoxLayout()
+        l.setContentsMargins(14, 12, 14, 8)
+        l.setSpacing(6)
+        h.setSpacing(12)
+        h.addWidget(i)
+        h.addWidget(t, 1)
+        l.addLayout(h)
+        l.addWidget(c)
+        l.addWidget(d)
         for w in (i, t, c, d):
             w.setAttribute(Qt.WA_TransparentForMouseEvents)
-            l.addWidget(w)
         for w in (t, c, d):
             w.setWordWrap(True)
         l.addStretch(1)
@@ -132,7 +162,7 @@ class BoutonLarge(QPushButton):
         self.setObjectName('tache')
         self.setAccessibleName(titre)
         self.setCursor(Qt.PointingHandCursor)
-        self.setMinimumSize(300, 116)
+        self.setMinimumSize(300, 88)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         i, t = QLabel(), QLabel(titre)
         i.setPixmap(icone(cle, couleur))
@@ -162,8 +192,7 @@ class Accueil(QScrollArea):
         self.dossier.setTextFormat(Qt.PlainText)
         self.dossier.setStyleSheet('color: #24566b; font-weight: bold')
         self.chemin = CheminCourt()
-        self.changer = BoutonLarge('dossier', 'Dossier à traiter', '#24566b', self.dossier, self.chemin,
-                                   QLabel('Cliquez pour en choisir un autre'))
+        self.changer = BoutonLarge('dossier', 'Dossier à traiter', '#24566b', self.dossier, self.chemin)
         concerne = QLabel('Doublons, dates, fichiers abîmés')
         concerne.setStyleSheet('color: #24566b; font-weight: bold')
         texte = 'Dit en un clic ce qui est à corriger dans ce dossier'
@@ -179,7 +208,7 @@ class Accueil(QScrollArea):
         haut.addWidget(self.changer, 1)
         haut.addWidget(self.bilan, 1)
         grille = QGridLayout()
-        grille.setSpacing(14)
+        grille.setSpacing(12)
         self.boutons = {}
         for i, (cle, titre, concerne, texte, couleur) in enumerate(TACHES):
             b = self.boutons[cle] = BoutonTache(cle, titre, concerne, texte, couleur)
@@ -187,8 +216,8 @@ class Accueil(QScrollArea):
             grille.addWidget(b, i // 4, i % 4)
         w = QWidget()
         l = QVBoxLayout(w)
-        l.setContentsMargins(26, 14, 26, 8)
-        l.setSpacing(12)
+        l.setContentsMargins(26, 12, 26, 6)
+        l.setSpacing(10)
         l.addLayout(haut)
         m = QHBoxLayout()
         m.addWidget(self.message, 1)
@@ -198,7 +227,7 @@ class Accueil(QScrollArea):
         self.setWidget(w)
 
     def montrer(self, chemin):
-        self.dossier.setText(os.path.basename(chemin) or chemin)
+        self.dossier.setText((os.path.basename(chemin) or chemin) + ' (cliquez pour changer)')
         self.chemin.regler(chemin)
         self.changer.setToolTip(chemin)
         self.changer.setAccessibleDescription(chemin)

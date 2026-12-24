@@ -7,6 +7,8 @@ MediaSort trie, date, range et vérifie les photos, les vidéos et les autres fi
 - **Ranger** par année et par mois
 - **Voir les photos sur une carte**
 - **Vérifier une sauvegarde** et repérer les **fichiers abîmés**
+- **Faire de la place**, **trier les photos ratées** et **ajouter un lieu** aux photos
+- **Trier la musique** : tags, noms de fichiers, rangement par artiste et album
 - **Annuler** la dernière action
 
 ![Accueil sous Debian](captures/debian/accueil.png)
@@ -15,7 +17,7 @@ MediaSort trie, date, range et vérifie les photos, les vidéos et les autres fi
 
 ## Installer
 
-- **Debian :** télécharger [mediasort_2.3.4_all.deb](telechargements/debian/mediasort_2.3.4_all.deb), puis `sudo apt install ./mediasort_2.3.4_all.deb`
+- **Debian :** télécharger [mediasort_2.4_all.deb](telechargements/debian/mediasort_2.4_all.deb), puis `sudo apt install ./mediasort_2.4_all.deb`
 - **Android 8 ou plus :** télécharger [MediaSort-1.7.apk](telechargements/android/MediaSort-1.7.apk) sur le téléphone et l'ouvrir
 
 Les anciennes versions sont dans [telechargements/](telechargements/).
