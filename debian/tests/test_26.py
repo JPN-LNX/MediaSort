@@ -20,6 +20,7 @@ class S(BaseHTTPRequestHandler):
         u=urlparse(s.path); q=parse_qs(u.query); VU.append((time.monotonic(),u.path,q,dict(s.headers)))
         if u.path.startswith('/art/'): return s.rep(307,Location='/img') if ETAT['image'] and 'release-group' in u.path else s.rep(404)
         if u.path=='/img': return s.rep(200,png('green'))
+        if ETAT.get('coupe'): ETAT['coupe']-=1; s.close_connection=True; s.connection.shutdown(2); return
         if ETAT['surcharge']: ETAT['surcharge']-=1; return s.rep(503)
         if u.path=='/ws/release': r={'releases':[] if 'zzz' in q['query'][0] else [{**REL,'id':REL['id'][:-1]+'2','track-count':14,'title':'Été 83 (long)'},REL]}
         elif u.path=='/ws/recording': r={'recordings':[{'title':'Milord','score':90,'artist-credit':ac('Édith Piaf'),'releases':[{'id':REL['id'],'title':'Été 83','media':REL['media']}]}]}
@@ -64,7 +65,14 @@ ok('japonais distinct',C.cle('ガ')!=C.cle('カ') and C.cle('Simon & Garfunkel')
 # --- MusicBrainz
 r=B.chercher('Édith "Piaf"','Été 83',nombre=3); ok('recherche',[x.nb_pistes for x in r]==[3,14] and r[0].editeur=='Pathé',r); ok('surcharge reessayee',len(VU)==2 and VU[1][0]-VU[0][0]>=1); ok('requete',VU[1][2]['query']==['artist:"Édith \\"Piaf\\"" AND release:"Été 83"'] and set(VU[1][2])=={'query','limit','fmt'},VU[1][2]); ok('agent joignable',VU[1][3]['User-Agent']==B.AGENT and 'github.com/JPN-LNX/MediaSort' in B.AGENT and ui.VERSION in B.AGENT)
 d=B.detail(r[0]); ok('detail',(d.annee,d.genre,d.editeur,len(d.pistes),d.pistes[1].titre)==('1983','Chanson','Pathé',3,'Milord'),d); ok('pochette du groupe',Image.open(io.BytesIO(B.pochette(d))).size==(1200,1200)); ok('une par seconde',VU[2][0]-VU[1][0]>=1)
-r=B.chercher('Zz','zzz (x)'); ok('rien, deux essais',r==[] and VU[-1][2]['query']==['artist:(Zz) AND release:(zzz x)'],VU[-1][2]); r=B.chercher('Piaf','',titre='Milord'); ok('par titre',[x.album for x in r]==['Été 83'])
+r=B.chercher('Zz','zzz (x)'); ok('rien, deux essais',r==[] and VU[-1][2]['query']==['artist:(Zz) AND release:(zzz x)'],VU[-1][2]); r=B.chercher('Piaf','',titre='Milord'); ok('par titre',[x.album for x in r]==['Été 83'] and VU[-1][2]['query']==['artist:"Piaf" AND recording:"Milord" AND status:official'],VU[-1][2])
+ETAT.update(surcharge=2,coupe=2); n0=len(VU); t=time.time(); r=B.chercher('Piaf','Été 83'); ok('insiste',len(r)==2 and len(VU)-n0==5 and time.time()-t>9,(len(VU)-n0,time.time()-t))
+ETAT.update(surcharge=99); t=time.time()
+try: B.chercher('Piaf','Été 83',stop=lambda:time.time()-t>2); ok('arret',0)
+except B.Injoignable as e: ok('arret',time.time()-t<3 and 'arrêtée' in str(e))
+ETAT.update(surcharge=0); d_=B._demander
+def faux(c,stop=None,**q): rg=lambda i,p='Album',s=(): {'id':i,'primary-type':p,'secondary-types':list(s)}; e=lambda i,g,st='Official',dt='2000': {'id':i,'title':i,'status':st,'date':dt,'release-group':g,'track-count':9}; return {'recordings':[{'score':100,'releases':[e('pirate',rg('g0'),'Bootleg','1990'),e('live',rg('g1',s=['Live']),dt='1991'),e('single',rg('g2','Single'),dt='1992'),e('album2',rg('g3'),dt='1998'),e('album',rg('g3'),dt='1997')]},{'score':99,'releases':[e('film',rg('g4',s=['Soundtrack']),dt='1996')]}]}
+B._demander=faux; r=[x.id for x in B.chercher('x',titre='y')]; B._demander=lambda c,stop=None,**q:{'releases':[{'id':'court','score':100,'track-count':3},{'id':'pirate','score':100,'track-count':16,'status':'Bootleg'},{'id':'long','score':58,'track-count':16},{'id':'autre','score':30,'track-count':16}]}; r2=[x.id for x in B.chercher('',album='y',nombre=16)]; ok('classement par album',r2==['long','court','pirate','autre'],r2); B._demander=d_; ok('classement par titre',r==['album','film','single','live','pirate'],r)
 y=[mk('/a/padam.mp3',titre='Padam, Padam...'),mk('/a/02 - x.mp3'),mk('/a/z.mp3',titre='Autre chose')]; [setattr(m,'duree',d_) for m,d_ in zip(y,(1,1,50))]; ok('association',B.associer(y,d.pistes)=={'/a/padam.mp3':2,'/a/02 - x.mp3':1},B.associer(y,d.pistes)); ok('tags',B.tags(d,d.pistes[0])=={'titre':'La Foule','artiste':'Édith Piaf','album':'Été 83','artiste_album':'Édith Piaf','annee':'1983','piste':'1','total':'3','genre':'Chanson','editeur':'Pathé'},B.tags(d,d.pistes[0]))
 # --- fenetres
 app=QApplication([]); app.setStyle('Fusion'); pf=app.font(); pf.setPointSizeF(10.5); app.setFont(pf); demandes=[]

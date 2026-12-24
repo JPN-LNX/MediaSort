@@ -344,7 +344,7 @@ class Internet(QDialog):
         l, _, b, _ = self.groupes[self.album.currentIndex()]
         cle = {'album' if b else 'titre': t}
         r, e = executer(self, 'Recherche dans MusicBrainz',
-                        lambda p, s: musicbrainz.chercher(a, nombre=len(l) if b else 0, **cle))
+                        lambda p, s: musicbrainz.chercher(a, nombre=len(l) if b else 0, stop=s, **cle))
         self.trouves.blockSignals(True)
         self.trouves.clear()
         self.trouves.blockSignals(False)
@@ -371,9 +371,9 @@ class Internet(QDialog):
         x = l[0].data(0, Qt.UserRole)
 
         def f(p, s):
-            e = musicbrainz.detail(x)
+            e = musicbrainz.detail(x, s)
             try:
-                return e, b'' if s() else musicbrainz.pochette(e), ''
+                return e, b'' if s() else musicbrainz.pochette(e, s), ''
             except musicbrainz.Injoignable as err:      # les tags restent utilisables sans l'image
                 return e, b'', str(err)
         r, e = executer(self, 'Lecture de l’album', f)
