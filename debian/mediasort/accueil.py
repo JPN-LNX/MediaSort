@@ -25,7 +25,7 @@ SECTIONS = [
         ('ratees', 'Trier les photos ratées', 'Photos floues ou trop sombres, captures d’écran'),
     ]),
     ('Musique', VIOLET, [
-        ('musique', 'Modifier les tags', 'Titre, artiste, album… à la main ou d’après les noms'),
+        ('musique', 'Modifier les tags', 'Tags, pochettes, nettoyage, contrôle, Internet'),
         ('musique_noms', 'Renommer les morceaux', 'Donne un nom clair, d’après les tags'),
         ('musique_ranger', 'Ranger par artiste et album', 'Classe les morceaux dans des dossiers'),
     ]),

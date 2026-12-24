@@ -1,6 +1,6 @@
 # MediaSort
 
-MediaSort trie, date, range et vérifie les photos, les vidéos et les autres fichiers. Il fonctionne sans Internet, sous Debian et sous Android.
+MediaSort trie, date, range et vérifie les photos, les vidéos et les autres fichiers. Il fonctionne sans Internet, sous Debian et sous Android. Seule la recherche de tags de musique, facultative, utilise Internet.
 
 - **Trouver les doublons**, pour tous les types de fichiers
 - **Corriger les dates** incohérentes et **renommer** en masse
@@ -9,15 +9,18 @@ MediaSort trie, date, range et vérifie les photos, les vidéos et les autres fi
 - **Vérifier une sauvegarde** et repérer les **fichiers abîmés**
 - **Faire de la place**, **trier les photos ratées** et **ajouter un lieu** aux photos
 - **Trier la musique** : tags, noms de fichiers, rangement par artiste et album
+- **Soigner les tags de musique** (Debian) : pochettes, paroles, nettoyage en lot, contrôle des incohérences, recherche dans MusicBrainz
 - **Annuler** la dernière action
 
 ![Accueil sous Debian](captures/debian/accueil.png)
+
+![Tags de musique sous Debian](captures/debian/musique.png)
 
 ![Accueil sous Android](captures/android/apercu-1.10.png)
 
 ## Installer
 
-- **Debian :** télécharger [mediasort_2.5_all.deb](telechargements/debian/mediasort_2.5_all.deb), puis `sudo apt install ./mediasort_2.5_all.deb`
+- **Debian :** télécharger [mediasort_2.6_all.deb](telechargements/debian/mediasort_2.6_all.deb), puis `sudo apt install ./mediasort_2.6_all.deb`
 - **Android 8 ou plus :** télécharger [MediaSort-1.10.apk](telechargements/android/MediaSort-1.10.apk) sur le téléphone et l'ouvrir
 
 Les anciennes versions sont dans [telechargements/](telechargements/).
@@ -37,4 +40,4 @@ La clé de signature Android n'est pas dans ce dépôt et ne doit jamais y être
 
 ## Données et composants
 
-Villes : [GeoNames](https://www.geonames.org) (CC BY 4.0). Contours des pays : Natural Earth. Détails et licences dans [le fichier copyright](debian/paquet/usr/share/doc/mediasort/copyright).
+Villes : [GeoNames](https://www.geonames.org) (CC BY 4.0). Contours des pays : Natural Earth. Recherche de tags : [MusicBrainz](https://musicbrainz.org) et [Cover Art Archive](https://coverartarchive.org). Détails et licences dans [le fichier copyright](debian/paquet/usr/share/doc/mediasort/copyright).
