@@ -196,7 +196,7 @@ private fun Accueil(m: Modele) {
             Text("MediaSort", Modifier.weight(1f), fontSize = 28.sp, fontWeight = FontWeight.Bold, color = Couleurs.bleu)
             IconButton({ m.aller(Ecran.Aide) }) { Icon(Icons.AutoMirrored.Outlined.HelpOutline, "Aide", tint = Couleurs.bleu) }
         }
-        Reglage("Où chercher ?", m.nomDossier(m.racine)) {
+        BoutonLarge("Où chercher ?", m.nomDossier(m.racine), Icons.Outlined.FolderOpen, Couleurs.bleu) {
             m.aller(Ecran.ChoixDossier("Où chercher ?", m.racine) { m.choisirRacine(it) })
         }
         BoutonLarge("Trouver les doublons", "Tous les fichiers : photos, vidéos, musique, documents…", Icons.Outlined.ContentCopy, Couleurs.bleu) { m.aller(Ecran.Doublons) }
@@ -262,6 +262,6 @@ private fun EcranAide(m: Modele) = Page("Aide", m::retour) {
             }) { Text("Vos photos ne sont pas touchées, mais certaines corrections de dates ne pourront plus être annulées.") }
         }
         Petit("Villes : GeoNames, licence CC BY 4.0. Contours des pays : Natural Earth, domaine public.")
-        Petit("MediaSort pour Android, version 1.7")
+        Petit("MediaSort pour Android, version 1.8")
     }
 }
