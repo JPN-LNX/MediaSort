@@ -2,5 +2,5 @@
     <style name="Theme.MediaSort" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">#F4EFE4</item>
     </style>
-    <color name="fond_icone">#24566B</color>
+    <color name="fond_icone">#12101F</color>
 </resources>
