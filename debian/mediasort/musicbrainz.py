@@ -2,8 +2,10 @@
 
 Seuls l'artiste, l'album et le titre tapés dans la recherche sont envoyés, jamais un fichier ni son nom."""
 import difflib
+import http.client
 import json
 import re
+import ssl
 import threading
 import time
 import urllib.error
@@ -15,9 +17,11 @@ from . import controle, musique
 
 API, POCHETTES = 'https://musicbrainz.org/ws/2', 'https://coverartarchive.org'
 # MusicBrainz demande un moyen de joindre l'auteur du logiciel
-AGENT = 'MediaSort/2.6.1 ( https://github.com/JPN-LNX/MediaSort )'
+AGENT = 'MediaSort/2.6.2 ( https://github.com/JPN-LNX/MediaSort )'
 ECART = 1.05                    # MusicBrainz demande une requête par seconde au plus
 _DIVERS = '89ad4ac3-39f7-470e-963a-56509c546377'
+ATTENTES = (1.5, 3, 4.5, 6, 9)  # le site refuse souvent plusieurs fois de suite quand il est chargé
+_SECONDAIRES = {'Live', 'Compilation', 'Remix', 'DJ-mix', 'Mixtape/Street', 'Demo', 'Interview'}  # mais pas Soundtrack
 _verrou, _dernier = threading.Lock(), [0.0]
 
 
@@ -47,6 +51,7 @@ class Edition:
     editeur: str = ''
     officiel: bool = True
     score: int = 0
+    genre_album: tuple = (False, False)     # (concert, compilation…), (pas un album)
     # remplis par detail()
     groupe: str = ''
     annee: str = ''
@@ -56,28 +61,47 @@ class Edition:
     pistes: list = field(default_factory=list)
 
 
-def _lire(url, limite=20 << 20):
+def _attendre(secondes, stop):
+    fin = time.monotonic() + secondes
+    while time.monotonic() < fin:
+        if stop and stop():
+            raise Injoignable('Recherche arrêtée.')
+        time.sleep(min(.1, max(0, fin - time.monotonic())))
+
+
+def _coupure(e):
+    """Connexion coupée en route : un nouvel essai a des chances d'aboutir, au contraire d'une panne d'Internet."""
+    e = getattr(e, 'reason', e)
+    return isinstance(e, (ConnectionResetError, ConnectionAbortedError, BrokenPipeError, http.client.HTTPException,
+                          ssl.SSLEOFError, ssl.SSLZeroReturnError))
+
+
+def _lire(url, stop=None, limite=20 << 20):
     q = urllib.request.Request(url, headers={'User-Agent': AGENT, 'Accept': 'application/json, image/*'})
-    for essai in range(4):
+    coupures = 0
+    for attente in (*ATTENTES, None):
         try:
             with urllib.request.urlopen(q, timeout=15) as r:
                 return r.read(limite)
         except urllib.error.HTTPError as e:
             if e.code == 404:
                 return b''
-            if e.code not in (429, 503):
+            if e.code not in (429, 502, 503, 504):
                 raise Injoignable(f'Le site a répondu par une erreur ({e.code}).') from e
-            time.sleep(ECART * (essai + 1))
-        except (OSError, ValueError) as e:
-            raise Injoignable('Le site ne répond pas. Vérifiez votre connexion à Internet, puis réessayez.') from e
+        except (OSError, ValueError, http.client.HTTPException) as e:
+            coupures += 1
+            if not _coupure(e) or coupures > 2:
+                raise Injoignable('Le site ne répond pas. Vérifiez votre connexion à Internet, puis réessayez.') from e
+        if attente:
+            _attendre(attente, stop)
     raise Injoignable('Le site est surchargé. Réessayez dans quelques minutes.')
 
 
-def _demander(chemin, **q):
+def _demander(chemin, stop=None, **q):
     with _verrou:
-        time.sleep(max(0, _dernier[0] + ECART - time.monotonic()))
+        _attendre(_dernier[0] + ECART - time.monotonic(), stop)
         try:
-            b = _lire(f'{API}/{chemin}?' + urllib.parse.urlencode({**q, 'fmt': 'json'}))
+            b = _lire(f'{API}/{chemin}?' + urllib.parse.urlencode({**q, 'fmt': 'json'}), stop)
         finally:
             _dernier[0] = time.monotonic()
     try:
@@ -103,12 +127,15 @@ def _credit(l):
 
 
 def _edition(r, score=0):
+    g = r.get('release-group') or {}
     supports = [m.get('format') or '' for m in r.get('media') or []]
     e = next((x['label']['name'] for x in r.get('label-info') or [] if (x.get('label') or {}).get('name')), '')
     n = r.get('track-count') or sum(m.get('track-count') or 0 for m in r.get('media') or [])
     s = (f'{len(supports)} × ' if len(supports) > 1 else '') + supports[0] if supports and supports[0] else ''
     return Edition(r['id'], r.get('title', ''), _credit(r.get('artist-credit')), r.get('date') or '', r.get('country') or '',
-                   s, n, '' if e == '[no label]' else e, r.get('status') in (None, 'Official'), score)
+                   s, n, '' if e == '[no label]' else e, r.get('status') in (None, 'Official'), score,
+                   (bool(_SECONDAIRES.intersection(g.get('secondary-types') or ())),
+                    g.get('primary-type') not in (None, 'Album')), g.get('id') or '')
 
 
 def _requetes(champs):
@@ -119,30 +146,47 @@ def _requetes(champs):
             yield ' AND '.join(l)
 
 
-def chercher(artiste='', album='', titre='', nombre=0):
+def chercher(artiste='', album='', titre='', nombre=0, stop=None):
     """Éditions trouvées, les plus probables d'abord. `nombre` : morceaux de l'album, utilisé ici sans être envoyé."""
     trouves = {}
     if album.strip():
         for q in _requetes((('artist', artiste), ('release', album))):
-            for r in _demander('release', query=q, limit=25).get('releases') or []:
+            for r in _demander('release', stop, query=q, limit=50).get('releases') or []:
                 trouves[r['id']] = _edition(r, int(r.get('score') or 0))
             if trouves:
                 break
     elif titre.strip():
-        for q in _requetes((('artist', artiste), ('recording', titre))):
-            for x in _demander('recording', query=q, limit=25).get('recordings') or []:
+        # sans ce filtre, les enregistrements pirates de concerts cachent les vrais albums
+        l = list(_requetes((('artist', artiste), ('recording', titre))))
+        for q in [x + ' AND status:official' for x in l] + l:
+            for x in _demander('recording', stop, query=q, limit=50).get('recordings') or []:
                 for r in x.get('releases') or []:
                     r.setdefault('artist-credit', x.get('artist-credit'))
                     trouves.setdefault(r['id'], _edition(r, int(x.get('score') or 0)))
             if trouves:
                 break
-    ecart = lambda e: abs(e.nb_pistes - nombre) if nombre and e.nb_pistes else 0
-    return sorted(trouves.values(), key=lambda e: (-(e.score // 10), not e.officiel, ecart(e), e.date or '9999'))
+    haut = max((e.score for e in trouves.values()), default=0)
+
+    def rang(e):
+        # le bon nombre de pistes compense un titre plus long : « Pulp Fiction: Music From the Motion Picture »
+        bon = nombre > 3 and e.nb_pistes == nombre and e.score >= 50
+        ecart = abs(e.nb_pistes - nombre) if nombre and e.nb_pistes else 0
+        # entre des notes proches (99 et 100), c'est la nature de l'album qui départage
+        return not bon and haut - e.score > 10, not e.officiel, not bon, *e.genre_album, ecart, -e.score, e.date or '9999'
+    ordre = sorted(trouves.values(), key=rang)
+    if album.strip():
+        return ordre
+    vus, res = set(), []                        # par titre : une seule édition de chaque album
+    for e in ordre:
+        if not e.groupe or e.groupe not in vus:
+            vus.add(e.groupe)
+            res.append(e)
+    return res
 
 
-def detail(e):
+def detail(e, stop=None):
     """Complète l'édition avec ses pistes, son année d'origine, son genre et son éditeur."""
-    r = _demander(f'release/{e.id}', inc='recordings+artist-credits+labels+release-groups+genres')
+    r = _demander(f'release/{e.id}', stop, inc='recordings+artist-credits+labels+release-groups+genres')
     if not r.get('id'):
         raise Injoignable('Cette édition n’existe plus dans MusicBrainz.')
     d, g = _edition(r, e.score), r.get('release-group') or {}
@@ -164,10 +208,10 @@ def detail(e):
     return d
 
 
-def pochette(e):
+def pochette(e, stop=None):
     """Image de face, prête à être enregistrée, ou b'' si le site n'en a pas."""
     for x in (f'release/{e.id}', f'release-group/{e.groupe}' if e.groupe else ''):
-        b = _lire(f'{POCHETTES}/{x}/front-500') if x else b''
+        b = _lire(f'{POCHETTES}/{x}/front-500', stop) if x else b''
         if b:
             try:
                 return musique.preparer_image(b)
