@@ -324,7 +324,7 @@ def vider_originaux(parent, confirmer):
         QMessageBox.information(parent, 'Originaux conservés', 'Aucun original n’est conservé.')
     elif confirmer(parent, 'Originaux conservés',
                    f'Effacer définitivement les copies des originaux ({doublons.taille(p)}) ?\n\nVos photos ne sont pas '
-                   'touchées, mais les corrections de dates déjà faites ne pourront plus être annulées.', 'Effacer'):
+                   'touchées, mais les dates, les lieux et les tags déjà écrits ne pourront plus être annulés.', 'Effacer'):
         shutil.rmtree(core.DOSSIER_ORIGINAUX)
 
 
