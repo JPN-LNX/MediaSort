@@ -338,7 +338,7 @@ class Internet(QDialog):
             if not self.confirmer(self, 'Chercher sur Internet', 'MediaSort va interroger les sites musicbrainz.org et '
                                   'coverartarchive.org.\n\nSeuls l’artiste et l’album (ou le titre) affichés dans la '
                                   'recherche leur sont envoyés. Comme pour toute visite d’un site, ils voient aussi '
-                                  'votre adresse Internet. Vos fichiers ne quittent pas l’ordinateur.', 'Chercher'):
+                                  'votre adresse Internet, et le logiciel s’y présente avec l’adresse de sa page GitHub. Vos fichiers ne quittent pas l’ordinateur.', 'Chercher'):
                 return
             Internet.accord = True
         l, _, b, _ = self.groupes[self.album.currentIndex()]

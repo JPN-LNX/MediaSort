@@ -14,7 +14,8 @@ from dataclasses import dataclass, field
 from . import controle, musique
 
 API, POCHETTES = 'https://musicbrainz.org/ws/2', 'https://coverartarchive.org'
-AGENT = 'MediaSort/2.6'
+# MusicBrainz demande un moyen de joindre l'auteur du logiciel
+AGENT = 'MediaSort/2.6.1 ( https://github.com/JPN-LNX/MediaSort )'
 ECART = 1.05                    # MusicBrainz demande une requête par seconde au plus
 _DIVERS = '89ad4ac3-39f7-470e-963a-56509c546377'
 _verrou, _dernier = threading.Lock(), [0.0]
