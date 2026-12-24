@@ -21,13 +21,13 @@ import java.io.File
 
 /** Trier la musique : quatre étapes indépendantes, dans l'ordre où elles servent d'habitude. */
 @Composable
-fun EcranMusique(m: Modele) {
+fun EcranMusique(m: Modele, onglet: Int) {
     LaunchedEffect(Unit) { m.chercherMusique() }
-    var vue by rememberSaveable { mutableIntStateOf(0) }
+    var vue by rememberSaveable { mutableIntStateOf(onglet) }
     val l = m.musique ?: return Page("Trier la musique", m::retour) {}
     if (l.isEmpty()) return Page("Trier la musique", m::retour) { Vide("Aucune musique dans « ${m.nomDossier(m.racine)} ».") }
     val onglets: @Composable () -> Unit = {
-// deux lignes : les quatre choix restent visibles sans faire défiler
+        // deux lignes : les quatre choix restent visibles sans faire défiler
         for (ligne in listOf(0 to "Remplir les tags", 1 to "Modifier les tags", 2 to "Renommer", 3 to "Ranger").chunked(2))
             Row(Modifier.padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) {
                 for ((v, t) in ligne) FilterChip(v == vue, { vue = v }, { Text(t, Modifier.padding(vertical = 8.dp)) }, Modifier.weight(1f))

@@ -37,7 +37,7 @@ sealed interface Ecran {
     data object Place : Ecran
     data object Ratees : Ecran
     data object Lieu : Ecran
-    data object Musique : Ecran
+    class Musique(val onglet: Int) : Ecran
     data object Corbeille : Ecran
     data object Aide : Ecran
     class Detail(val f: Fichier) : Ecran
