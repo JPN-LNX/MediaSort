@@ -144,11 +144,11 @@ fun Coche(texte: String, valeur: Boolean, change: (Boolean) -> Unit) = Row(
 
 /** Ligne de liste : case à cocher, vignette, textes. */
 @Composable
-fun Ligne(f: File, coche: Boolean?, change: () -> Unit, ouvrir: () -> Unit, modifier: Modifier = Modifier, textes: @Composable ColumnScope.() -> Unit) = Row(
+fun Ligne(f: File, coche: Boolean?, change: () -> Unit, ouvrir: () -> Unit, modifier: Modifier = Modifier, variante: Long = 0, textes: @Composable ColumnScope.() -> Unit) = Row(
     modifier.fillMaxWidth().clickable(onClick = ouvrir).padding(end = 12.dp).heightIn(min = 84.dp), verticalAlignment = Alignment.CenterVertically
 ) {
     if (coche != null) Checkbox(coche, { change() }, Modifier.padding(4.dp)) else Spacer(Modifier.width(16.dp))
-    Vignette(f, Modifier.padding(vertical = 6.dp).size(68.dp).clip(RoundedCornerShape(10.dp)))
+    Vignette(f, Modifier.padding(vertical = 6.dp).size(68.dp).clip(RoundedCornerShape(10.dp)), variante = variante)
     Column(Modifier.padding(start = 12.dp).weight(1f), content = textes)
 }
 

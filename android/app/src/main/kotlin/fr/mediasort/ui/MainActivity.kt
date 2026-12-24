@@ -63,7 +63,7 @@ private fun Application(m: Modele) {
     val e = m.pile.last()
     val garde = rememberSaveableStateHolder()
     // chaque écran garde sa position quand on ouvre une photo puis qu'on revient
-    garde.SaveableStateProvider(m.pile.size.toString() + e::class.simpleName + ((e as? Ecran.Musique)?.onglet ?: "")) {
+    garde.SaveableStateProvider(m.pile.size.toString() + e::class.simpleName + ((e as? Ecran.Musique)?.atelier ?: "")) {
         when (e) {
             Ecran.Accueil -> Accueil(m)
             Ecran.Bilan -> EcranBilan(m)
@@ -79,7 +79,9 @@ private fun Application(m: Modele) {
             Ecran.Place -> EcranPlace(m)
             Ecran.Ratees -> EcranRatees(m)
             Ecran.Lieu -> EcranLieu(m)
-            is Ecran.Musique -> EcranMusique(m, e.onglet)
+            is Ecran.Musique -> EcranMusique(m, e.atelier)
+            is Ecran.EditerTags -> EcranEditer(m, e.l)
+            is Ecran.Album -> EcranAlbum(m, e)
             Ecran.Corbeille -> EcranCorbeille(m)
             Ecran.Aide -> EcranAide(m)
             is Ecran.Detail -> EcranDetail(m, e.f)
@@ -146,7 +148,7 @@ private fun Autorisations(m: Modele) {
     val deux = Build.VERSION.SDK_INT >= 30
     Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp), Arrangement.spacedBy(16.dp)) {
         Text("Bienvenue dans MediaSort", fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold, color = Couleurs.bleu)
-        Text("Pour trier vos photos et vos fichiers, MediaSort a besoin de votre accord. Rien n’est envoyé sur Internet : l’application n’y a pas accès.")
+        Text("Pour trier vos photos et vos fichiers, MediaSort a besoin de votre accord. Vos fichiers ne sont jamais envoyés sur Internet.")
         if (deux) Carton {
             Text("1. Accès aux fichiers", fontWeight = FontWeight.Bold, fontSize = 19.sp)
             Spacer(Modifier.height(6.dp))
@@ -185,12 +187,13 @@ private val IMAGES = listOf(
     Bouton("Trier les photos ratées", Icons.Outlined.BlurOn, Ecran.Ratees),
 )
 
-// le numéro est celui de l'onglet de l'écran Musique
 private val MUSIQUE = listOf(
-    Bouton("Remplir les tags", Icons.Outlined.AutoFixHigh, Ecran.Musique(0), "D’après les noms"),
-    Bouton("Modifier les tags", Icons.Outlined.Edit, Ecran.Musique(1)),
-    Bouton("Renommer les morceaux", Icons.Outlined.DriveFileRenameOutline, Ecran.Musique(2), "D’après les tags"),
-    Bouton("Ranger par artiste et album", Icons.Outlined.LibraryMusic, Ecran.Musique(3)),
+    Bouton("Contrôler les tags", Icons.Outlined.FactCheck, Ecran.Musique(Atelier.CONTROLER), "Oublis et incohérences"),
+    Bouton("Chercher sur Internet", Icons.Outlined.TravelExplore, Ecran.Musique(Atelier.INTERNET), "Tags et pochettes"),
+    Bouton("Remplir les tags", Icons.Outlined.AutoFixHigh, Ecran.Musique(Atelier.REMPLIR), "D’après les noms"),
+    Bouton("Nettoyer les tags", Icons.Outlined.TextFields, Ecran.Musique(Atelier.NETTOYER), "Majuscules, espaces, « feat. »"),
+    Bouton("Renommer les morceaux", Icons.Outlined.DriveFileRenameOutline, Ecran.Musique(Atelier.RENOMMER), "D’après les tags"),
+    Bouton("Ranger par artiste et album", Icons.Outlined.LibraryMusic, Ecran.Musique(Atelier.RANGER)),
 )
 
 /** Une partie de l'accueil : un bandeau de couleur avec son titre, puis ses boutons sur un fond pâle de la même couleur. */
@@ -254,7 +257,10 @@ private fun Accueil(m: Modele) {
             Grille(m, TOUS_FICHIERS, Couleurs.vert)
         }
         Section("Images et vidéos", "", Couleurs.orange) { Grille(m, IMAGES, Couleurs.orange) }
-        Section("Musique", "", Couleurs.violet) { Grille(m, MUSIQUE, Couleurs.violet) }
+        Section("Musique", "", Couleurs.violet) {
+            BoutonLarge("Modifier les tags", "Titre, artiste, album, pochette, paroles…", Icons.Outlined.Edit, Couleurs.violet) { m.aller(Ecran.Musique(Atelier.MODIFIER)) }
+            Grille(m, MUSIQUE, Couleurs.violet)
+        }
     }
         // toujours visibles, même sur un petit écran
         Row(Modifier.padding(vertical = 8.dp).height(IntrinsicSize.Min), Arrangement.spacedBy(12.dp)) {
@@ -289,6 +295,7 @@ private fun EcranAide(m: Modele) = Page("Aide", m::retour) {
             "Quelle photo garder ?" to "Quand des photos se ressemblent, « Comparer côte à côte » les montre deux par deux. MediaSort propose la plus grande, puis la plus nette. C’est vous qui choisissez : rien n’est coché d’avance.",
             "Et mes photos WhatsApp ?" to "WhatsApp et les autres applications cherchent leurs fichiers à un endroit précis. MediaSort ne les renomme pas, ne les range pas et ne les coche jamais d’office. Vous pouvez leur donner une date.",
             "Et ma musique ?" to "Un morceau porte des tags : titre, artiste, album, année, numéro et genre. MediaSort peut les remplir d’après le nom du fichier, ou renommer et ranger les fichiers d’après leurs tags. Le son ne change jamais.",
+            "Que fait MediaSort sur Internet ?" to "Une seule chose, et seulement si vous le demandez : chercher les tags et la pochette d’une musique dans les bases libres MusicBrainz et Cover Art Archive. Seuls l’artiste et l’album, ou le titre, sont envoyés, avec l’adresse de la page GitHub de MediaSort. Vos fichiers ne quittent jamais le téléphone.",
             "Google Photos" to "Google Photos sauvegarde d’office les photos de l’appareil photo, pas forcément celles des autres dossiers. Après un rangement, vérifiez dans ses réglages les dossiers sauvegardés.",
             "Les limites" to "La date ne peut pas être inscrite dans les vidéos AVI, MKV et MTS, ni dans les images GIF et BMP. Le lieu s’ajoute aux photos JPEG, PNG, WebP et TIFF. Les tags s’écrivent dans les fichiers MP3, M4A, FLAC, OGG et OPUS. Une photo légèrement bougée peut passer pour nette. Un défaut au milieu d’une photo HEIC ou RAW peut échapper au contrôle des fichiers abîmés. Les fichiers cachés ne sont pas examinés.",
         )) Carton { Text(t, fontWeight = FontWeight.Bold, fontSize = 18.sp); Spacer(Modifier.height(4.dp)); Text(x) }
@@ -303,7 +310,8 @@ private fun EcranAide(m: Modele) = Page("Aide", m::retour) {
                 m.lancer("Suppression", { _, _ -> fr.mediasort.moteur.dossierOriginaux().deleteRecursively() }) { m.version++ }
             }) { Text("Vos fichiers ne sont pas touchés, mais certaines dates, certains lieux et certains tags ne pourront plus être annulés.") }
         }
+        Petit("Tags de musique : MusicBrainz, données CC0. Pochettes : Cover Art Archive.")
         Petit("Villes : GeoNames, licence CC BY 4.0. Contours des pays : Natural Earth, domaine public.")
-        Petit("MediaSort pour Android, version 1.10")
+        Petit("MediaSort pour Android, version 1.11")
     }
 }

@@ -4,15 +4,23 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
+import java.util.Base64
 
 /**
  * Lecture et écriture des tags de musique, sans bibliothèque externe : MP3 (ID3), FLAC, OGG et OPUS (Vorbis), M4A.
- * Seuls les champs changés sont réécrits. Pochettes, paroles et autres informations sont recopiées telles quelles,
- * et le son ne bouge jamais.
+ * Seuls les champs changés sont réécrits. Les autres informations sont recopiées telles quelles, et le son ne bouge jamais.
  */
 enum class Tag(val titre: String) {
-    TITRE("Titre"), ARTISTE("Artiste"), ALBUM("Album"), ARTISTE_ALBUM("Artiste de l’album"), ANNEE("Année"), PISTE("Numéro de piste"), GENRE("Genre")
+    TITRE("Titre"), ARTISTE("Artiste"), ALBUM("Album"), ARTISTE_ALBUM("Artiste de l’album"), ANNEE("Année"), PISTE("Numéro de piste"), GENRE("Genre"),
+    DISQUE("Numéro de disque"), COMPOSITEUR("Compositeur"), EDITEUR("Éditeur"), TEMPO("Tempo (battements par minute)"), COMPILATION("Compilation"),
+    COMMENTAIRE("Commentaire"), PAROLES("Paroles")
 }
+
+/** « 3 » dans « 3/12 », et « 12 ». */
+fun numeroDe(v: String) = v.substringBefore('/').trim().toIntOrNull()?.takeIf { it > 0 }
+fun totalDe(v: String) = v.substringAfter('/', "").trim().toIntOrNull()?.takeIf { it > 0 }
+fun surTotal(n: Int?, total: Int?) = if (n == null) "" else if (total == null) "$n" else "$n/$total"
+
 typealias Tags = Map<Tag, String>
 
 enum class Son { MP3, FLAC, OGG, M4A, AUTRE }
@@ -20,7 +28,25 @@ enum class Son { MP3, FLAC, OGG, M4A, AUTRE }
 val MUSIQUES = TYPES.getValue("Musique et sons") - ".mid"
 private const val MAX_TAGS = 64_000_000
 
-class LectureTags(val son: Son, val tags: Tags) {
+/** Image d'un album. [type] suit la norme ID3, reprise par tous les formats : 3 est le devant de la pochette. */
+class Pochette(val donnees: ByteArray, val type: Int = 3) {
+    val png get() = donnees.size > 8 && donnees.u(0) == 0x89 && donnees.lettres(1, 3) == "PNG"
+    val jpeg get() = donnees.size > 3 && donnees.u(0) == 0xFF && donnees.u(1) == 0xD8
+    val mime get() = if (png) "image/png" else "image/jpeg"
+}
+
+/** Change la pochette, ou l'efface si [neuve] est vide. */
+class ChoixPochette(val neuve: Pochette?)
+
+private const val DEVANT = 3
+
+/** La pochette à montrer : le devant, sinon la première image. */
+private fun List<Pochette>.principale() = find { it.type == DEVANT } ?: firstOrNull()
+
+/** Effacer retire toutes les images. Remplacer garde celles du livret, du dos ou de l'artiste. */
+private fun retirer(l: List<Pochette>, x: Pochette, choix: ChoixPochette) = choix.neuve == null || x.type == DEVANT || x.type == 0 || x === l.principale()
+
+class LectureTags(val son: Son, val tags: Tags, val pochette: Pochette? = null) {
     val ecrivable get() = son != Son.AUTRE
 }
 
@@ -68,30 +94,43 @@ private fun trameMp3(t: ByteArray, p: Int) = p + 3 <= t.size && t.u(p) == 255 &&
 
 fun lireTags(f: File): LectureTags = RandomAccessFile(f, "r").use { r ->
     val son = genreDe(r)
-    val t = try {
+    val (t, image) = try {
         when (son) {
-            Son.MP3 -> lireId3(r)
-            Son.FLAC -> lireVorbis(blocsFlac(r).find { it.type == 4 }?.let { Vorbis(r.lire(it.pos + 4, it.taille)) })
-            Son.OGG -> lireVorbis(EnteteOgg(r).vorbis())
-            Son.M4A -> lireM4a(r)
-            Son.AUTRE -> emptyMap()
+            Son.MP3 -> id3(r).let { lireId3(r, it) to imagesId3(it) }
+            Son.FLAC -> blocsFlac(r).let { b ->
+                lireVorbis(b.find { it.type == 4 }?.let { Vorbis(r.lire(it.pos + 4, it.taille)) }) to b.filter { it.type == 6 }.mapNotNull { imageFlac(r.lire(it.pos + 4, it.taille)) }
+            }
+            Son.OGG -> EnteteOgg(r).vorbis().let { v -> lireVorbis(v) to v.lignes.mapNotNull(v::image) }
+            Son.M4A -> moov(r).t.let { lireM4a(it) to imagesM4a(it) }
+            Son.AUTRE -> emptyMap<Tag, String>() to emptyList()
         }
     } catch (_: IOException) {
         return LectureTags(Son.AUTRE, emptyMap())
     } catch (_: IndexOutOfBoundsException) {
         return LectureTags(Son.AUTRE, emptyMap())
     }
-    LectureTags(son, t.mapValues { it.value.trim { c -> c.isWhitespace() || c == '\u0000' } }.filterValues { it.isNotEmpty() })
+    LectureTags(son, t.mapValues { (k, v) -> normal(k, v) }.filterValues { it.isNotEmpty() }, image.principale())
+}
+
+/** La même valeur s'écrit toujours de la même façon, quel que soit le format. */
+fun normal(k: Tag, v: String): String {
+    val x = v.replace("\r\n", "\n").replace('\r', '\n').trim { it.isWhitespace() || it == '\u0000' }
+    return when (k) {
+        Tag.COMPILATION -> if (x.lowercase() in listOf("1", "true", "yes", "oui")) "1" else ""
+        Tag.TEMPO -> x.replace(',', '.').toDoubleOrNull()?.let { Math.round(it) }?.takeIf { it in 1..999 }?.toString() ?: ""
+        Tag.PAROLES, Tag.COMMENTAIRE -> x
+        else -> x.replace('\n', ' ')
+    }
 }
 
 /** Écrit dans [sortie] une copie de [f] avec les [champs] changés. Un champ vide est effacé. */
-fun ecrireTags(f: File, champs: Tags, sortie: File) = RandomAccessFile(f, "r").use { r ->
+fun ecrireTags(f: File, champs: Tags, sortie: File, pochette: ChoixPochette? = null) = RandomAccessFile(f, "r").use { r ->
     val faits = try {
         when (genreDe(r)) {
-            Son.MP3 -> ecrireId3(r, champs)
-            Son.FLAC -> ecrireFlac(r, champs)
-            Son.OGG -> return@use ecrireOgg(r, champs, sortie)
-            Son.M4A -> ecrireM4a(r, champs)
+            Son.MP3 -> ecrireId3(r, champs, pochette)
+            Son.FLAC -> ecrireFlac(r, champs, pochette)
+            Son.OGG -> return@use ecrireOgg(r, champs, pochette, sortie)
+            Son.M4A -> ecrireM4a(r, champs, pochette)
             Son.AUTRE -> throw IOException("ce format n’accepte pas de tags")
         }
     } catch (_: IndexOutOfBoundsException) {
@@ -172,8 +211,44 @@ private fun id3(r: RandomAccessFile): Id3? {
 private val TRAMES = mapOf(
     Tag.TITRE to listOf("TIT2", "TT2"), Tag.ARTISTE to listOf("TPE1", "TP1"), Tag.ALBUM to listOf("TALB", "TAL"),
     Tag.ARTISTE_ALBUM to listOf("TPE2", "TP2"), Tag.ANNEE to listOf("TDRC", "TYER", "TYE", "TDOR"), Tag.PISTE to listOf("TRCK", "TRK"),
-    Tag.GENRE to listOf("TCON", "TCO"),
+    Tag.GENRE to listOf("TCON", "TCO"), Tag.DISQUE to listOf("TPOS", "TPA"), Tag.COMPOSITEUR to listOf("TCOM", "TCM"), Tag.EDITEUR to listOf("TPUB", "TPB"),
+    Tag.TEMPO to listOf("TBPM", "TBP"), Tag.COMPILATION to listOf("TCMP", "TCP"),
 )
+private val TRAMES_LONGUES = mapOf(Tag.COMMENTAIRE to listOf("COMM", "COM"), Tag.PAROLES to listOf("USLT", "ULT"))
+
+/** Commentaire ou paroles : langue, description, puis texte. */
+private class Long3(val langue: ByteArray, val description: String, val texte: String)
+
+/** Fin d'un texte à partir de [p] : la position du zéro final, et sa longueur. */
+private fun finTexte(c: ByteArray, p: Int, codage: Int): Pair<Int, Int> {
+    if (codage == 0 || codage == 3) return (p until c.size).firstOrNull { c[it] == 0.toByte() }.let { if (it == null) c.size to 0 else it to 1 }
+    for (i in p until c.size - 1 step 2) if (c[i] == 0.toByte() && c[i + 1] == 0.toByte()) return i to 2
+    return c.size to 0
+}
+
+private fun texteLong(c: ByteArray): Long3? {
+    if (c.size < 5) return null
+    val (fin, zero) = finTexte(c, 4, c.u(0))
+    val code = c.copyOfRange(0, 1)
+    return Long3(c.copyOfRange(1, 4), texteId3(code + c.copyOfRange(4, fin)), texteId3(code + c.copyOfRange(fin + zero, c.size)))
+}
+
+/** Le commentaire de l'utilisateur, pas ceux où les logiciels rangent leurs réglages. */
+private fun trameLongue(l: List<Trame>, ids: List<String>): Trame? {
+    val x = l.filter { it.id in ids && !it.opaque }.mapNotNull { t -> texteLong(t.corps)?.let { t to it } }
+    return (x.find { it.second.description.isEmpty() && it.second.texte.isNotEmpty() }
+        ?: x.find { it.second.texte.isNotEmpty() && Regex("^(iTun|Songs-DB|MusicMatch|ID3v1)", RegexOption.IGNORE_CASE).find(it.second.description) == null })?.first
+}
+
+private fun imageId3(t: Trame): Pochette? {
+    if (t.opaque || t.id != "APIC" && t.id != "PIC" || t.corps.size < 8) return null
+    val c = t.corps
+    val p = if (t.id == "PIC") 4 else finTexte(c, 1, 0).let { it.first + it.second }
+    if (p >= c.size) return null
+    val (fin, zero) = finTexte(c, p + 1, c.u(0))
+    return if (fin + zero >= c.size) null else Pochette(c.copyOfRange(fin + zero, c.size), c.u(p))
+}
+private fun imagesId3(e: Id3?) = e?.trames.orEmpty().mapNotNull(::imageId3)
 
 private fun texteId3(c: ByteArray): String {
     if (c.isEmpty()) return ""
@@ -195,9 +270,10 @@ private fun genreEnClair(t: String): String {
     return g.groupValues[2].ifEmpty { GENRES.getOrNull(g.groupValues[1].toInt()) ?: t }
 }
 
-private fun lireId3(r: RandomAccessFile): Tags {
+private fun lireId3(r: RandomAccessFile, etiquette: Id3?): Tags {
     val m = HashMap<Tag, String>()
-    id3(r)?.let { e ->
+    etiquette?.let { e ->
+        for ((tag, ids) in TRAMES_LONGUES) trameLongue(e.trames, ids)?.let { m[tag] = texteLong(it.corps)!!.texte }
         for ((tag, ids) in TRAMES) for (id in ids) {
             val t = e.trames.find { it.id == id && !it.opaque }?.let { texteId3(it.corps) }.orEmpty()
             if (t.isNotEmpty()) { m[tag] = if (tag == Tag.GENRE) genreEnClair(t) else t; break }
@@ -206,7 +282,7 @@ private fun lireId3(r: RandomAccessFile): Tags {
     v1(r)?.let { t ->
         fun champ(p: Int, k: Int) = t.lettres(p, k).substringBefore('\u0000').trim()
         for ((tag, x) in listOf(Tag.TITRE to champ(3, 30), Tag.ARTISTE to champ(33, 30), Tag.ALBUM to champ(63, 30), Tag.ANNEE to champ(93, 4),
-            Tag.PISTE to (if (t.u(125) == 0 && t.u(126) != 0) "${t.u(126)}" else ""), Tag.GENRE to GENRES.getOrNull(t.u(127)).orEmpty()))
+            Tag.COMMENTAIRE to champ(97, if (t[125] == 0.toByte()) 28 else 30), Tag.PISTE to (if (t.u(125) == 0 && t.u(126) != 0) "${t.u(126)}" else ""), Tag.GENRE to GENRES.getOrNull(t.u(127)).orEmpty()))
             if (x.isNotEmpty() && tag !in m) m[tag] = x
     }
     return m
@@ -214,27 +290,50 @@ private fun lireId3(r: RandomAccessFile): Tags {
 
 private fun v1(r: RandomAccessFile) = if (r.length() < 128) null else r.lire(r.length() - 128, 128).takeIf { it.lettres(0, 3) == "TAG" }
 
-private fun ecrireId3(r: RandomAccessFile, champs: Tags): List<Fait> {
+private fun ecrireId3(r: RandomAccessFile, champs: Tags, pochette: ChoixPochette?): List<Fait> {
     val e = id3(r)
     val v = e?.version ?: 3
-    fun trame(id: String, texte: String): ByteArray {
-        val latin = texte.all { it.code in 32..126 }
-        val c = when {
-            latin -> byteArrayOf(0) + texte.toByteArray(Charsets.ISO_8859_1)
-            v == 4 -> byteArrayOf(3) + texte.toByteArray()
-            else -> byteArrayOf(1, -1, -2) + texte.toByteArray(Charsets.UTF_16LE)
-        }
+    fun simple(t: String) = t.all { it.code in 32..126 || it == '\n' }
+    fun trame(id: String, c: ByteArray): ByteArray {
+        if (v == 2 && c.size >= 1 shl 24) throw IOException("image trop grosse")
         return id.toByteArray() + when (v) { 2 -> be(c.size.toLong(), 3); 3 -> be(c.size.toLong(), 4) + ByteArray(2); else -> sept(c.size) + ByteArray(2) } + c
     }
-    val s = ByteArrayOutputStream()
-    val retires = champs.keys.flatMapTo(HashSet()) { k -> TRAMES.getValue(k).filter { it != "TDOR" } + if (k == Tag.ANNEE) listOf("TDAT", "TDA") else emptyList() }
-    for ((tag, x) in champs) if (x.isNotEmpty()) {
-        val ids = TRAMES.getValue(tag)
-        s.write(trame(if (tag == Tag.ANNEE) when (v) { 2 -> "TYE"; 3 -> "TYER"; else -> "TDRC" } else ids[if (v == 2) 1 else 0], x))
+    fun texte(t: String) = when {
+        simple(t) -> byteArrayOf(0) + t.toByteArray(Charsets.ISO_8859_1)
+        v == 4 -> byteArrayOf(3) + t.toByteArray()
+        else -> byteArrayOf(1, -1, -2) + t.toByteArray(Charsets.UTF_16LE)
     }
-    e?.trames?.forEach { if (it.id !in retires) s.write(it.brut) }
+    fun long(langue: ByteArray, t: String) = when {
+        simple(t) -> byteArrayOf(0) + langue + 0 + t.toByteArray(Charsets.ISO_8859_1)
+        v == 4 -> byteArrayOf(3) + langue + 0 + t.toByteArray()
+        else -> byteArrayOf(1) + langue + byteArrayOf(-1, -2, 0, 0, -1, -2) + t.toByteArray(Charsets.UTF_16LE)
+    }
+    val s = ByteArrayOutputStream()
+    val enTrop = ArrayList<Trame>()
+    val courts = champs.filterKeys { it in TRAMES }
+    val retires = courts.keys.flatMapTo(HashSet()) { k -> TRAMES.getValue(k).filter { it != "TDOR" } + if (k == Tag.ANNEE) listOf("TDAT", "TDA") else emptyList() }
+    for ((tag, x) in courts) if (x.isNotEmpty()) {
+        val ids = TRAMES.getValue(tag)
+        s.write(trame(if (tag == Tag.ANNEE) when (v) { 2 -> "TYE"; 3 -> "TYER"; else -> "TDRC" } else ids[if (v == 2) 1 else 0], texte(x)))
+    }
+    for ((tag, ids) in TRAMES_LONGUES) champs[tag]?.let { x ->
+        val vieille = trameLongue(e?.trames.orEmpty(), ids)
+        // sans la suivante, un commentaire effacé laisserait voir celui d'une autre langue
+        enTrop += e?.trames.orEmpty().filter { it === vieille || it.id in ids && !it.opaque && texteLong(it.corps)?.description == "" }
+        if (x.isNotEmpty()) s.write(trame(ids[if (v == 2) 1 else 0], long(vieille?.let { texteLong(it.corps)!!.langue } ?: "eng".toByteArray(), x)))
+    }
+    if (pochette != null) {
+        val l = e?.trames.orEmpty().mapNotNull { t -> imageId3(t)?.let { t to it } }
+        val images = l.map { it.second }
+        enTrop += l.filter { retirer(images, it.second, pochette) }.map { it.first }
+        pochette.neuve?.let { x ->
+            s.write(trame(if (v == 2) "PIC" else "APIC", byteArrayOf(0) + (if (v == 2) (if (x.png) "PNG" else "JPG").toByteArray() else x.mime.toByteArray() + 0) + DEVANT.toByte() + 0 + x.donnees))
+        }
+    }
+    e?.trames?.forEach { t -> if (t.id !in retires && enTrop.none { it === t }) s.write(t.brut) }
     val corps = s.toByteArray()
     // la place libre évite aux prochains changements de déplacer le son
+    if (corps.size > MAX_TAGS) throw IOException("étiquette trop grosse")
     val total = if (e != null && corps.size + 10 <= e.taille) (e.taille - 10).toInt() else corps.size + 2048
     val tete = "ID3".toByteArray() + byteArrayOf(v.toByte(), 0, (if (v == 4) (e?.drapeaux ?: 0) and 128 else 0).toByte()) + sept(total)
     val r1 = arrayListOf(Fait(0, e?.taille ?: 0, tete + corps + ByteArray(total - corps.size)))
@@ -245,7 +344,8 @@ private fun ecrireId3(r: RandomAccessFile, champs: Tags): List<Fait> {
             Tag.TITRE -> poser(3, 30, x); Tag.ARTISTE -> poser(33, 30, x); Tag.ALBUM -> poser(63, 30, x); Tag.ANNEE -> poser(93, 4, x.take(4))
             Tag.PISTE -> { t[125] = 0; t[126] = (x.substringBefore('/').trim().toIntOrNull()?.takeIf { it in 0..255 } ?: 0).toByte() }
             Tag.GENRE -> t[127] = GENRES.indexOfFirst { it.equals(x, true) }.toByte()
-            Tag.ARTISTE_ALBUM -> {}
+            Tag.COMMENTAIRE -> poser(97, if (t[125] == 0.toByte()) 28 else 30, x.replace('\n', ' '))
+            else -> {}
         }
         r1 += Fait(r.length() - 128, 128, t)
     }
@@ -257,8 +357,42 @@ private fun ecrireId3(r: RandomAccessFile, champs: Tags): List<Fait> {
 private val CLES = mapOf(
     Tag.TITRE to listOf("TITLE"), Tag.ARTISTE to listOf("ARTIST"), Tag.ALBUM to listOf("ALBUM"),
     Tag.ARTISTE_ALBUM to listOf("ALBUMARTIST", "ALBUM ARTIST"), Tag.ANNEE to listOf("DATE", "YEAR"), Tag.PISTE to listOf("TRACKNUMBER"),
-    Tag.GENRE to listOf("GENRE"),
+    Tag.GENRE to listOf("GENRE"), Tag.DISQUE to listOf("DISCNUMBER"), Tag.COMPOSITEUR to listOf("COMPOSER"), Tag.EDITEUR to listOf("ORGANIZATION", "LABEL", "PUBLISHER"),
+    Tag.TEMPO to listOf("BPM", "TEMPO"), Tag.COMPILATION to listOf("COMPILATION"), Tag.COMMENTAIRE to listOf("COMMENT", "DESCRIPTION"),
+    Tag.PAROLES to listOf("LYRICS", "UNSYNCEDLYRICS"),
 )
+/** Le total est à part : « TRACKNUMBER=3 » et « TRACKTOTAL=12 ». */
+private val CLES_TOTAL = mapOf(Tag.PISTE to listOf("TRACKTOTAL", "TOTALTRACKS"), Tag.DISQUE to listOf("DISCTOTAL", "TOTALDISCS"))
+private const val CLE_IMAGE = "METADATA_BLOCK_PICTURE"
+
+private fun imageFlac(t: ByteArray): Pochette? {
+    if (t.size < 32) return null
+    val a = 8 + t.be(4, 4)
+    if (a + 4 > t.size) return null
+    val b = a + 4 + t.be(a.toInt(), 4) + 16
+    if (b + 4 > t.size) return null
+    val n = t.be(b.toInt(), 4)
+    return if (n == 0L || b + 4 + n > t.size) null else Pochette(t.copyOfRange(b.toInt() + 4, (b + 4 + n).toInt()), t.be(0, 4).toInt())
+}
+
+private fun blocImage(x: Pochette): ByteArray {
+    val (l, h) = dimensions(x)
+    val mime = x.mime.toByteArray()
+    return be(DEVANT.toLong(), 4) + be(mime.size.toLong(), 4) + mime + ByteArray(4) + be(l.toLong(), 4) + be(h.toLong(), 4) +
+        be(if (l > 0) 24 else 0, 4) + ByteArray(4) + be(x.donnees.size.toLong(), 4) + x.donnees
+}
+
+/** Largeur et hauteur, ou zéro. */
+fun dimensions(x: Pochette): Pair<Int, Int> {
+    val t = x.donnees
+    if (x.png && t.size > 24) return t.be(16, 4).toInt() to t.be(20, 4).toInt()
+    var p = 2
+    while (x.jpeg && p + 9 < t.size && t.u(p) == 255) {
+        if (t.u(p + 1) in 0xC0..0xCF && t.u(p + 1) !in listOf(0xC4, 0xC8, 0xCC)) return t.be(p + 7, 2).toInt() to t.be(p + 5, 2).toInt()
+        p += 2 + t.be(p + 2, 2).toInt()
+    }
+    return 0 to 0
+}
 
 private class Vorbis(t: ByteArray) {
     val auteur: ByteArray
@@ -282,9 +416,23 @@ private class Vorbis(t: ByteArray) {
     fun cle(l: ByteArray) = l.indexOf('='.code.toByte()).let { if (it < 0) "" else l.lettres(0, it).uppercase() }
     fun valeurs(c: String) = lignes.filter { cle(it) == c }.map { String(it, c.length + 1, it.size - c.length - 1, Charsets.UTF_8) }
 
-    fun avec(champs: Tags): ByteArray {
-        val retires = champs.keys.flatMapTo(HashSet()) { CLES.getValue(it) }
-        val l = champs.filterValues { it.isNotEmpty() }.map { (k, v) -> "${CLES.getValue(k)[0]}=$v".toByteArray() } + lignes.filter { cle(it) !in retires }
+    fun image(l: ByteArray): Pochette? {
+        val c = cle(l)
+        if (c != CLE_IMAGE && c != "COVERART") return null
+        val t = try { Base64.getMimeDecoder().decode(l.copyOfRange(c.length + 1, l.size)) } catch (_: IllegalArgumentException) { return null }
+        return if (c == CLE_IMAGE) imageFlac(t) else Pochette(t).takeIf { it.jpeg || it.png }
+    }
+
+    fun avec(champs: Tags, pochette: ChoixPochette?): ByteArray {
+        val retires = champs.keys.flatMapTo(HashSet()) { CLES.getValue(it) + CLES_TOTAL[it].orEmpty() }
+        val neuves = champs.filterValues { it.isNotEmpty() }.flatMap { (k, v) ->
+            val total = CLES_TOTAL[k]?.let { totalDe(v) }
+            if (total == null) listOf("${CLES.getValue(k)[0]}=$v") else listOf("${CLES.getValue(k)[0]}=${v.substringBefore('/').trim()}", "${CLES_TOTAL.getValue(k)[0]}=$total")
+        }.map { it.toByteArray() }.toMutableList()
+        val images = if (pochette == null) emptyList() else lignes.mapNotNull { l -> image(l)?.let { l to it } }
+        val enTrop = images.filter { (_, x) -> retirer(images.map { it.second }, x, pochette!!) }.map { it.first }
+        pochette?.neuve?.let { neuves += "$CLE_IMAGE=".toByteArray() + Base64.getEncoder().encode(blocImage(it)) }
+        val l = neuves + lignes.filter { x -> cle(x) !in retires && enTrop.none { it === x } && !(pochette != null && cle(x) == "COVERARTMIME") }
         val s = ByteArrayOutputStream()
         s.write(le(auteur.size.toLong(), 4)); s.write(auteur); s.write(le(l.size.toLong(), 4))
         for (x in l) { s.write(le(x.size.toLong(), 4)); s.write(x) }
@@ -295,7 +443,10 @@ private class Vorbis(t: ByteArray) {
 
 private fun lireVorbis(v: Vorbis?): Tags {
     if (v == null) return emptyMap()
-    return CLES.mapValues { (_, c) -> c.firstNotNullOfOrNull { k -> v.valeurs(k).filter { it.isNotBlank() }.joinToString("; ").ifEmpty { null } }.orEmpty() }
+    return CLES.mapValues { (tag, c) -> c.firstNotNullOfOrNull { k -> v.valeurs(k).filter { it.isNotBlank() }.joinToString(if (tag == Tag.PAROLES || tag == Tag.COMMENTAIRE) "\n" else "; ").ifEmpty { null } }.orEmpty().let { x ->
+        val total = CLES_TOTAL[tag]?.takeIf { x.isNotEmpty() && '/' !in x }?.firstNotNullOfOrNull { k -> v.valeurs(k).firstNotNullOfOrNull { it.trim().toIntOrNull() } }
+        if (total == null || total == 0) x else "$x/$total"
+    } }
 }
 
 private class BlocFlac(val type: Int, val pos: Long, val taille: Int, val dernier: Boolean)
@@ -313,16 +464,33 @@ private fun blocsFlac(r: RandomAccessFile): List<BlocFlac> {
     }
 }
 
-private fun ecrireFlac(r: RandomAccessFile, champs: Tags): List<Fait> {
+private fun ecrireFlac(r: RandomAccessFile, champs: Tags, pochette: ChoixPochette?): List<Fait> {
     val l = blocsFlac(r)
+    val fin = l.last().let { it.pos + 4 + it.taille }
+    if (fin > MAX_TAGS) throw IOException("étiquette trop grosse")
     val v = l.find { it.type == 4 }
-    val corps = (v?.let { Vorbis(r.lire(it.pos + 4, it.taille)) } ?: Vorbis(ByteArray(8))).avec(champs)
-    if (corps.size >= 1 shl 24) throw IOException("étiquette trop grosse")
-    if (v != null) return listOf(Fait(v.pos, 4L + v.taille, byteArrayOf((4 or if (v.dernier) 128 else 0).toByte()) + be(corps.size.toLong(), 3) + corps))
-    // juste après le premier bloc, qui décrit le son
-    val a = l[0]
-    val tete = r.lire(a.pos, 1).also { it[0] = 0 }
-    return listOf(Fait(a.pos, 1, tete), Fait(a.pos + 4 + a.taille, 0, byteArrayOf((4 or if (a.dernier) 128 else 0).toByte()) + be(corps.size.toLong(), 3) + corps))
+    fun corps(b: BlocFlac) = r.lire(b.pos + 4, b.taille)
+    val images = if (pochette == null) emptyList() else l.filter { it.type == 6 }.mapNotNull { b -> imageFlac(corps(b))?.let { b to it } }
+    val enTrop = images.filter { (_, x) -> retirer(images.map { it.second }, x, pochette!!) }.map { it.first }
+    // la pochette a ici ses propres blocs
+    val texte = 4 to (v?.let { Vorbis(corps(it)) } ?: Vorbis(ByteArray(8))).avec(champs, null)
+    val blocs = l.filter { it !in enTrop }.flatMap { b ->
+        when (b) {
+            v -> listOf(texte)
+            // juste après le premier bloc, qui décrit le son
+            l[0] -> listOf(b.type to corps(b)) + if (v == null) listOf(texte) else emptyList()
+            else -> listOf(b.type to corps(b))
+        }
+    }.toMutableList()
+    pochette?.neuve?.let { x -> blocs.add(blocs.indexOfFirst { it.first == 4 } + 1, 6 to blocImage(x)) }
+    val s = ByteArrayOutputStream()
+    blocs.forEachIndexed { i, (type, t) ->
+        if (t.size >= 1 shl 24) throw IOException("étiquette trop grosse")
+        s.write(type or if (i == blocs.lastIndex) 128 else 0)
+        s.write(be(t.size.toLong(), 3))
+        s.write(t)
+    }
+    return listOf(Fait(4, fin - 4, s.toByteArray()))
 }
 
 /** Page d'un flux Ogg. */
@@ -381,8 +549,8 @@ private class EnteteOgg(r: RandomAccessFile) {
     fun vorbis() = Vorbis(paquets[0].copyOfRange(tete, paquets[0].size))
 
     /** Les pages d'en-tête refaites avec les nouveaux tags. */
-    fun refaire(champs: Tags): List<ByteArray> {
-        val l = listOf(paquets[0].copyOfRange(0, tete) + vorbis().avec(champs)) + paquets.drop(1)
+    fun refaire(champs: Tags, pochette: ChoixPochette?): List<ByteArray> {
+        val l = listOf(paquets[0].copyOfRange(0, tete) + vorbis().avec(champs, pochette)) + paquets.drop(1)
         class Bout(val donnees: ByteArray, val fin: Boolean, val debut: Boolean)
         val bouts = l.flatMap { x -> (0..x.size / 255).map { i -> Bout(x.copyOfRange(i * 255, minOf(x.size, i * 255 + 255)), i == x.size / 255, i == 0) } }
         return bouts.chunked(255).mapIndexed { i, b ->
@@ -396,9 +564,9 @@ private class EnteteOgg(r: RandomAccessFile) {
     }
 }
 
-private fun ecrireOgg(r: RandomAccessFile, champs: Tags, sortie: File) {
+private fun ecrireOgg(r: RandomAccessFile, champs: Tags, pochette: ChoixPochette?, sortie: File) {
     val e = EnteteOgg(r)
-    val neuves = e.refaire(champs)
+    val neuves = e.refaire(champs, pochette)
     val decalage = neuves.size - e.pages.size
     var p = e.pages.last().let { it.pos + it.taille }
     sortie.outputStream().use { f ->
@@ -424,6 +592,8 @@ private fun ecrireOgg(r: RandomAccessFile, champs: Tags, sortie: File) {
 private val ATOMES = mapOf(
     Tag.TITRE to listOf("\u00a9nam"), Tag.ARTISTE to listOf("\u00a9ART"), Tag.ALBUM to listOf("\u00a9alb"), Tag.ARTISTE_ALBUM to listOf("aART"),
     Tag.ANNEE to listOf("\u00a9day"), Tag.PISTE to listOf("trkn"), Tag.GENRE to listOf("\u00a9gen", "gnre"),
+    Tag.DISQUE to listOf("disk"), Tag.COMPOSITEUR to listOf("\u00a9wrt"), Tag.EDITEUR to listOf("----LABEL", "\u00a9pub"), Tag.TEMPO to listOf("tmpo"),
+    Tag.COMPILATION to listOf("cpil"), Tag.COMMENTAIRE to listOf("\u00a9cmt"), Tag.PAROLES to listOf("\u00a9lyr"),
 )
 
 /** Boîte dans un tableau d'octets : [a] début, [c] contenu, [b] fin. */
@@ -475,18 +645,28 @@ private fun chemin(t: ByteArray): Chemin {
     return Chemin(udta, meta, meta?.let { m -> atomes(t, debutMeta(t, m), m.b).find { it.type == "ilst" } })
 }
 
-private fun lireM4a(r: RandomAccessFile): Tags {
-    val t = moov(r).t
-    val l = chemin(t).ilst?.let { atomes(t, it.c, it.b) } ?: return emptyMap()
+/** Les champs libres d'iTunes portent leur nom à l'intérieur. */
+private fun nomAtome(t: ByteArray, a: Atome): String {
+    if (a.type != "----") return a.type
+    val n = atomes(t, a.c, a.b).find { it.type == "name" && it.b - it.c >= 4 } ?: return a.type
+    return "----" + String(t, n.c + 4, n.b - n.c - 4, Charsets.UTF_8).uppercase()
+}
+private fun donnees(t: ByteArray, a: Atome) = atomes(t, a.c, a.b).filter { it.type == "data" && it.b - it.c >= 8 }
+
+private fun imagesM4a(t: ByteArray): List<Pochette> =
+    chemin(t).ilst?.let { i -> atomes(t, i.c, i.b).filter { it.type == "covr" }.flatMap { donnees(t, it) }.filter { it.b - it.c > 8 }.map { Pochette(t.copyOfRange(it.c + 8, it.b)) } }.orEmpty()
+
+private fun lireM4a(t: ByteArray): Tags {
+    val l = chemin(t).ilst?.let { atomes(t, it.c, it.b) }?.map { nomAtome(t, it) to it } ?: return emptyMap()
     return ATOMES.mapValues { (_, types) ->
         types.firstNotNullOfOrNull { type ->
-            val a = l.find { it.type == type } ?: return@firstNotNullOfOrNull null
-            val d = atomes(t, a.c, a.b).filter { it.type == "data" && it.b - it.c >= 8 }
+            val d = donnees(t, l.find { it.first == type }?.second ?: return@firstNotNullOfOrNull null)
             when (type) {
-                "trkn" -> d.firstOrNull()?.takeIf { it.b - it.c >= 14 }?.let { x ->
-                    val n = t.be(x.c + 10, 2); val total = t.be(x.c + 12, 2)
+                "trkn", "disk" -> d.firstOrNull()?.takeIf { it.b - it.c >= 12 }?.let { x ->
+                    val n = t.be(x.c + 10, 2); val total = if (x.b - x.c >= 14) t.be(x.c + 12, 2) else 0
                     if (n == 0L) null else if (total > 0) "$n/$total" else "$n"
                 }
+                "tmpo", "cpil" -> d.firstOrNull()?.takeIf { it.b - it.c in 9..12 }?.let { t.be(it.c + 8, it.b - it.c - 8).toString() }
                 "gnre" -> d.firstOrNull()?.takeIf { it.b - it.c >= 10 }?.let { GENRES.getOrNull(t.be(it.c + 8, 2).toInt() - 1) }
                 else -> d.map { String(t, it.c + 8, it.b - it.c - 8, Charsets.UTF_8) }.filter { it.isNotBlank() }.joinToString("; ").ifEmpty { null }
             }
@@ -496,21 +676,35 @@ private fun lireM4a(r: RandomAccessFile): Tags {
 
 private fun boite(type: String, corps: ByteArray) = be(corps.size + 8L, 4) + type.toByteArray(Charsets.ISO_8859_1) + corps
 
-private fun ecrireM4a(r: RandomAccessFile, champs: Tags): List<Fait> {
+private fun ecrireM4a(r: RandomAccessFile, champs: Tags, pochette: ChoixPochette?): List<Fait> {
     val m = moov(r)
     val t = m.t
     val c = chemin(t)
     val s = ByteArrayOutputStream()
     val retires = champs.keys.flatMapTo(HashSet()) { ATOMES.getValue(it) }
     for ((tag, x) in champs) if (x.isNotEmpty()) {
-        val data = if (tag == Tag.PISTE) {
-            val (n, total) = x.split('/').let { it[0].trim().toIntOrNull() to (it.getOrNull(1)?.trim()?.toIntOrNull() ?: 0) }
-            if (n == null || n !in 1..65535) throw IOException("numéro de piste non valide")
-            ByteArray(8) + ByteArray(2) + be(n.toLong(), 2) + be(total.coerceIn(0, 65535).toLong(), 2) + ByteArray(2)
-        } else be(1, 4) + ByteArray(4) + x.toByteArray()
-        s.write(boite(ATOMES.getValue(tag)[0], boite("data", data)))
+        val type = ATOMES.getValue(tag)[0]
+        val data = when (tag) {
+            Tag.PISTE, Tag.DISQUE -> {
+                val n = numeroDe(x)
+                if (n == null || n > 65535) throw IOException("numéro de ${if (tag == Tag.PISTE) "piste" else "disque"} non valide")
+                ByteArray(10) + be(n.toLong(), 2) + be((totalDe(x) ?: 0).coerceAtMost(65535).toLong(), 2) + if (tag == Tag.PISTE) ByteArray(2) else ByteArray(0)
+            }
+            Tag.TEMPO -> be(21, 4) + ByteArray(4) + be(x.toLong(), 2)
+            Tag.COMPILATION -> be(21, 4) + ByteArray(4) + 1
+            else -> be(1, 4) + ByteArray(4) + x.toByteArray()
+        }
+        s.write(if (type.startsWith("----")) boite("----", boite("mean", ByteArray(4) + "com.apple.iTunes".toByteArray()) + boite("name", ByteArray(4) + type.drop(4).toByteArray()) + boite("data", data))
+            else boite(type, boite("data", data)))
     }
-    c.ilst?.let { i -> for (a in atomes(t, i.c, i.b)) if (a.type !in retires) s.write(t, a.a, a.b - a.a) }
+    pochette?.neuve?.let { x ->
+        // ce format ne dit pas quelle image est le devant : la première compte, les autres restent
+        fun image(y: Pochette) = boite("data", be(if (y.png) 14 else 13, 4) + ByteArray(4) + y.donnees)
+        s.write(boite("covr", (listOf(x) + imagesM4a(t).drop(1)).map(::image).reduce { a, b -> a + b }))
+    }
+    c.ilst?.let { i ->
+        for (a in atomes(t, i.c, i.b)) if (nomAtome(t, a) !in retires && !(pochette != null && a.type == "covr")) s.write(t, a.a, a.b - a.a)
+    }
     val ilst = boite("ilst", s.toByteArray())
     val (pos, taille, neuf) = when {
         c.ilst != null -> Triple(c.ilst.a, c.ilst.b - c.ilst.a, ilst)

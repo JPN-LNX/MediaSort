@@ -122,8 +122,8 @@ else:
                 val x = mutagen(f).split('|')
                 val v = vus.getValue(f).split('|')
                 val tout = mapOf(Tag.TITRE to "L’été à Paris", Tag.ARTISTE to "Björk", Tag.ALBUM to "Œuvres", Tag.ARTISTE_ALBUM to "Divers", Tag.ANNEE to "2004", Tag.PISTE to "7", Tag.GENRE to "Chanson") + if (k == 0) emptyMap() else voulu
-                assertEquals(f.name, listOf(v[0]) + Tag.entries.map { tout[it] } + v[8], x)
-                assertEquals(tout, lireMorceau(f).tags)
+                assertEquals(f.name, listOf(v[0]) + Tag.entries.take(7).map { tout[it] } + v[8], x)
+                assertEquals(tout, lireMorceau(f).tags - Tag.COMMENTAIRE)
                 assertEquals(1516500000000, f.lastModified())
             }
         }

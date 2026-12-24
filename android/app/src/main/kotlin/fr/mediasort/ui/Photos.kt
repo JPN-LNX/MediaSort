@@ -166,10 +166,11 @@ fun EcranNoms(m: Modele) {
     var confirmer by remember { mutableStateOf(false) }
     var editer by remember { mutableStateOf<Fichier?>(null) }
     val l = m.fichiers
-    val liste by produceState<List<Fichier>?>(null, l, m.version, modele) {
-        value = if (l == null) null else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { planifierNoms(l, modele); l.filter { it.nouveau.isNotEmpty() } }
+    // le nouveau nom fait partie de la liste : sans lui, changer de modèle ne rafraîchirait rien
+    val noms by produceState<List<Pair<Fichier, String>>?>(null, l, m.version, modele) {
+        value = if (l == null) null else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { planifierNoms(l, modele); l.map { it to it.nouveau }.filter { it.second.isNotEmpty() } }
     }
-    val x = liste
+    val x = noms?.map { it.first }
     // une date qui étonne donnerait un mauvais nom : ces photos ne sont pas cochées d'office
     fun doute(f: Fichier) = if (f.manuelle != null) null else f.anomalies.entries.find { it.key.gravite >= 3 }?.value
     val sans = exclus ?: x.orEmpty().filterTo(HashSet()) { doute(it) != null }
@@ -183,10 +184,10 @@ fun EcranNoms(m: Modele) {
         if (x.isEmpty()) return@Page Vide(if (l.isEmpty()) "Aucune photo ni vidéo dans ce dossier." else "Les noms sont déjà bons, ou les photos n’ont pas de date.")
         ToutCocher(lot.size, x.size) { exclus = if (it) emptySet() else x.toSet() }
         LazyColumn(Modifier.weight(1f)) {
-            items(x, key = { it.chemin.path }) { f ->
+            items(noms.orEmpty(), key = { it.first.chemin.path }) { (f, nouveau) ->
                 Ligne(f.chemin, f !in sans, { exclus = if (f in sans) sans - f else sans + f }, { editer = f }) {
                     Petit(f.nom)
-                    Nom(f.nouveau)
+                    Nom(nouveau)
                     doute(f)?.let { Petit(it, Couleurs.brique) }
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)

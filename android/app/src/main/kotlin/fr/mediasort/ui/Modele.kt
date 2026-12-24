@@ -37,7 +37,24 @@ sealed interface Ecran {
     data object Place : Ecran
     data object Ratees : Ecran
     data object Lieu : Ecran
-    class Musique(val onglet: Int) : Ecran
+    class Musique(val atelier: Atelier) : Ecran
+    class EditerTags(val l: List<Morceau>) : Ecran
+    /** Recherche des tags d'un album, ou d'un seul titre, sur Internet. */
+    class Album(val l: List<Morceau>) : Ecran {
+        val seul = l.size == 1 && l[0].t(Tag.ALBUM).isEmpty()
+        private val lus = tagsDuNom(l[0].nom) + l[0].tags
+        var artiste by mutableStateOf(l.map { it.t(Tag.ARTISTE_ALBUM).ifEmpty { it.t(Tag.ARTISTE) } }.filter { it.isNotEmpty() && it != DIVERS }.let { x ->
+            // une compilation se cherche mieux sans artiste
+            if (x.distinctBy(::cle).size > 2) "" else x.firstOrNull() ?: lus[Tag.ARTISTE].orEmpty().takeIf { seul }.orEmpty()
+        })
+        var texte by mutableStateOf(if (seul) lus[Tag.TITRE].orEmpty() else l[0].t(Tag.ALBUM))
+        var editions by mutableStateOf<List<Edition>?>(null)
+        var edition by mutableStateOf<Edition?>(null)
+        var image by mutableStateOf<Pochette?>(null)
+        var pistes by mutableStateOf<Map<Morceau, Piste>>(emptyMap())
+        var remplacer by mutableStateOf(false)
+        var avecImage by mutableStateOf(true)
+    }
     data object Corbeille : Ecran
     data object Aide : Ecran
     class Detail(val f: Fichier) : Ecran
@@ -96,8 +113,10 @@ class Modele(app: Application) : AndroidViewModel(app) {
     var gros by mutableStateOf<List<Gros>?>(null)
     var ratees by mutableStateOf<List<Ratee>?>(null)
     var musique by mutableStateOf<List<Morceau>?>(null)
+    var morceauxCoches by mutableStateOf<Set<Morceau>>(emptySet())
 
     init {
+        Internet.version = ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName.orEmpty()
         Geo.ouvrir = { ctx.assets.open(it) }
         reprendre()
         reglages.getString("dossier", null)?.let { File(it) }?.takeIf { it.isDirectory }?.let { racine = it }
@@ -138,7 +157,7 @@ class Modele(app: Application) : AndroidViewModel(app) {
 
     fun retour() {
         if (pile.size > 1) pile.removeAt(pile.lastIndex)
-        if (pile.size == 1) { doublons = null; aJeter = emptySet(); controles = null; bilan = null; gros = null; ratees = null; musique = null }
+        if (pile.size == 1) { doublons = null; aJeter = emptySet(); controles = null; bilan = null; gros = null; ratees = null; musique = null; morceauxCoches = emptySet() }
     }
 
     fun accueil() { while (pile.size > 1) retour() }
@@ -285,6 +304,31 @@ class Modele(app: Application) : AndroidViewModel(app) {
         version++
         message = Message(if (n > 0) "C’est fait" else "Rien n’a changé", if (n > 0) "Tags inscrits dans ${fichiers(n)}." else "", e, n > 0)
     }
+
+    fun corrigerTags(l: List<Souci>) = lancer("Préparation", { _, _ -> proposerCorrections(l) }) { ecrireTags(it) }
+
+    /** Demandé une fois : la recherche envoie des mots à un site. */
+    var internetPermis by mutableStateOf(reglages.getBoolean("internet", false))
+        private set
+    fun permettreInternet() { internetPermis = true; reglages.edit().putBoolean("internet", true).apply() }
+
+    fun chercherAlbum(e: Ecran.Album) = lancer("Recherche sur Internet", { p, _ ->
+        p("Interrogation de MusicBrainz", 0, 0)
+        if (e.seul) Internet.chercherTitre(e.artiste, e.texte) else Internet.chercherAlbums(e.artiste, e.texte)
+    }) { if (!arrete) {
+        // les éditions qui ont autant de pistes que le dossier d'abord
+        e.editions = it.sortedByDescending { x -> !e.seul && e.l.size > 3 && x.nbPistes == e.l.size && x.note >= 50 }
+        e.edition = null
+    } }
+
+    fun chargerAlbum(e: Ecran.Album, id: String) = lancer("Recherche sur Internet", { p, _ ->
+        p("Lecture de l’album", 0, 0)
+        val x = Internet.charger(id)
+        p("Lecture de la pochette", 0, 0)
+        // les tags restent utiles sans l'image
+        val image = try { Internet.pochette(x) } catch (_: IOException) { null }
+        Triple(x, image, associer(e.l, x))
+    }) { (x, image, pistes) -> if (!arrete) { e.image = image; e.pistes = pistes; e.edition = x } }
 
     fun controler() {
         val r = racine
