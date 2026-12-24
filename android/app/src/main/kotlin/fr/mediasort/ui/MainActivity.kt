@@ -262,6 +262,6 @@ private fun EcranAide(m: Modele) = Page("Aide", m::retour) {
             }) { Text("Vos photos ne sont pas touchées, mais certaines corrections de dates ne pourront plus être annulées.") }
         }
         Petit("Villes : GeoNames, licence CC BY 4.0. Contours des pays : Natural Earth, domaine public.")
-        Petit("MediaSort pour Android, version 1.6")
+        Petit("MediaSort pour Android, version 1.7")
     }
 }
