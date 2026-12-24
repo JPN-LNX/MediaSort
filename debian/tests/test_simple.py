@@ -12,7 +12,7 @@ def modal(f,g):
     vu=[]
     def h():
         d=app.activeModalWidget()
-        if d is None: return QTimer.singleShot(50,h) if not vu else None
+        if d is None or isinstance(d,QProgressDialog): return QTimer.singleShot(50,h) if not vu else None
         vu.append(1)
         try: g(d)
         except Exception as e: ex.append(e); print('ECHEC',repr(e))
@@ -20,7 +20,7 @@ def modal(f,g):
             if d.isVisible(): d.reject()
     QTimer.singleShot(50,h); f(); ok('fenetre ouverte',att(lambda:vu and not app.activeModalWidget()))
 B=w.accueil.boutons; clic=lambda b:QTest.mouseClick(b,Qt.LeftButton)
-ok('ordre accueil',list(B)==['doublons','dates','renommer','ranger','carte','sauvegarde','abimes','parcourir'])
+ok('ordre accueil',list(B)==['doublons','sauvegarde','abimes','place','parcourir','dates','renommer','ranger','carte','lieu','ratees','musique','musique_noms','musique_ranger'])
 ok('accueil sans lecture',w.pages.currentIndex()==0 and not w.fil and not w.modele.l); shot(w,'a_accueil')
 ok('annuler gris',not w.b_annuler.isEnabled()); ok('sous-dossiers par defaut',w.sous.isChecked()); ok('Suppr inactif a l accueil',not any(a.isEnabled() for a in w.liste_seule))
 clic(B['dates']); ok('occupe',not B['ranger'].isEnabled()); ok('mode dates',att(lambda:w.mode=='dates' and not w.fil)); ok('douteuses',w.filtre.rowCount()==7,w.filtre.rowCount())

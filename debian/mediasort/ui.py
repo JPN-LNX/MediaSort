@@ -15,7 +15,7 @@ from PyQt5.QtWidgets import (QAbstractItemView, QAction, QApplication, QCheckBox
 from . import core, doublons, outils, propositions
 from .accueil import Accueil
 
-VERSION = '2.3.3'
+VERSION = '2.5'
 COLS = ['', 'Nom actuel', 'Prise de vue', 'Date du nom', 'Modification', 'Création', 'Problème de date', 'Nouveau nom',
         'Date retenue', 'Dossier', 'Lieu', 'Correction proposée']
 C_COCHE, C_NOM, C_PRISE, C_DNOM, C_MODIF, C_CREA, C_ANO, C_NOUV, C_RET, C_DOS, C_LIEU, C_PROP = range(12)
@@ -580,7 +580,9 @@ class Fenetre(QMainWindow):
                 ('Faire le bilan du dossier…', 'bilan', 'Ctrl+B'),
                 ('Trouver les doublons…', 'doublons', 'Ctrl+D'), ('Ranger par date…', 'ranger', 'Ctrl+R'),
                 ('Voir sur une carte…', 'carte', 'Ctrl+M'), ('Vérifier une sauvegarde…', 'sauvegarde', None),
-                ('Fichiers abîmés…', 'abimes', None)):
+                ('Fichiers abîmés…', 'abimes', None), ('Faire de la place…', 'place', None),
+                ('Trier les photos ratées…', 'ratees', None), ('Ajouter un lieu…', 'lieu', None),
+                ('Trier la musique…', 'musique', None)):
             self.action(m, titre, lambda c=c: self.lancer(c), touche)
         self.liste_seule.append(self.action(m, 'Corrections de dates proposées…', self.corrections, 'Ctrl+P'))
         self.liste_seule.append(self.action(m, 'Inscrire les dates dans les fichiers…', self.ecrire_dates, 'Ctrl+I'))
@@ -646,7 +648,7 @@ class Fenetre(QMainWindow):
         self.accueil.occupe(bool(self.fil))
         self.b_stop.setVisible(bool(self.fil))
         self.accueil.message.setText('Lecture des fichiers en cours…' if self.fil
-                                     else 'Que voulez-vous faire ?')
+                                     else '')
         j = None if self.fil else core.dernier_journal()
         self.b_annuler.setEnabled(bool(j))
         self.a_annuler.setEnabled(bool(j))
@@ -657,11 +659,13 @@ class Fenetre(QMainWindow):
             return
         if tache == 'bilan':
             return self.avec_liste(self.faire_bilan)
-        direct = {'doublons': self.chercher_doublons, 'sauvegarde': self.sauvegarde, 'abimes': self.abimes}
+        direct = {'doublons': self.chercher_doublons, 'sauvegarde': self.sauvegarde, 'abimes': self.abimes,
+                  'place': self.place, 'ratees': self.ratees, 'musique': self.musique,
+                  'musique_noms': lambda: self.musique(False), 'musique_ranger': lambda: self.musique(True)}
         if tache in direct:
             direct[tache]()
         else:
-            self.avec_liste({'ranger': self.ranger, 'carte': self.carte}.get(tache, lambda: self.aller(tache)))
+            self.avec_liste({'ranger': self.ranger, 'carte': self.carte, 'lieu': self.lieu}.get(tache, lambda: self.aller(tache)))
 
     def avec_liste(self, suite):
         """Lance `suite` une fois le dossier lu."""
@@ -1101,6 +1105,44 @@ class Fenetre(QMainWindow):
             d.exec_()
             if d.modifie:
                 self.perimer()
+
+    def outil(self, d):
+        """Ouvre une fenêtre qui fait d'abord sa propre recherche."""
+        if d.chercher():
+            d.exec_()
+        if d.modifie:
+            self.perimer()
+
+    def place(self):
+        if self.racine:
+            from .menage import Place
+            self.outil(Place(self.racine, self.sous.isChecked(), Apercu, confirmer, self))
+
+    def ratees(self):
+        if self.racine:
+            from .menage import Ratees
+            self.outil(Ratees(self.racine, self.sous.isChecked(), Apercu, confirmer, self))
+
+    def musique(self, ranger=None):
+        """Ouvre la liste des morceaux, et directement le renommage (False) ou le rangement (True)."""
+        if self.racine:
+            from .fmusique import Musique
+            self.outil(Musique(self.racine, self.sous.isChecked(), confirmer, self, ranger))
+
+    def lieu(self):
+        if not self.pret():
+            return
+        from .lieux import Lieux
+        d = Lieux(self.modele.l, Apercu, confirmer, self)
+        if not d.f:
+            QMessageBox.information(self, 'Ajouter un lieu', 'Toutes les photos et vidéos de ce dossier ont déjà un '
+                                    'lieu, ou leur format ne permet pas d’en inscrire un.')
+            return
+        if d.exec_():
+            self.dernier_bilan = None
+            self.reevaluer()
+            self.maj()
+            self.bilan(d.resume, d.erreurs)
 
     def vider_originaux(self):
         outils.vider_originaux(self, confirmer)
