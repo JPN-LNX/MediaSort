@@ -49,7 +49,7 @@ app=QApplication([]); app.setStyle('Fusion'); pf=app.font(); pf.setPointSizeF(10
 ui.confirmer=lambda *a:True; msgs=[]; ui.Fenetre.bilan=lambda s,t,e:msgs.append((t,e)); doublons.demander_retrait=lambda *a:True; jet=[]; doublons.retirer=lambda p,d:(jet.append(p),os.rename(p,T+'/'+os.path.basename(p)))
 w=ui.Fenetre(R); w.resize(1200,730); w.show()
 exec('def att'+open(__file__.replace('test_24','test_simple')).read().split('def att')[1].split("B=w.accueil")[0])
-B=w.accueil.boutons; clic=lambda b:QTest.mouseClick(b,Qt.LeftButton); shot(w,'s_accueil'); ok('accueil sans defilement',w.accueil.verticalScrollBar().maximum()==0,w.accueil.verticalScrollBar().maximum()); ok('douze',len(B)==12)
+B=w.accueil.boutons; clic=lambda b:QTest.mouseClick(b,Qt.LeftButton); shot(w,'s_accueil'); ok('accueil sans defilement',w.accueil.verticalScrollBar().maximum()==0,w.accueil.verticalScrollBar().maximum()); ok('quatorze boutons, quatre sections',len(B)==14 and [f.findChild(QLabel).text() for f in w.accueil.findChildren(QFrame,'section')]==['Dossier et bilan','Tous les fichiers','Images et vidéos','Musique'])
 os.truncate(R+'/gros.mp4',0) if 0 else open(R+'/VID_20150101_101010.mp4','wb').truncate(30<<20); open(R+'/gros.iso','wb').truncate(9<<20)
 def g(d):
     ok('gros',[d.arbre.topLevelItem(i).text(0) for i in range(d.arbre.topLevelItemCount())]==['VID_20150101_101010.mp4','gros.iso']); ok('rien coche',not d.coches() and not d.b_jeter.isEnabled()); d.vieilles.click(); ok('vieilles',d.arbre.topLevelItemCount()==1); d.arbre.topLevelItem(0).setCheckState(0,Qt.Checked); shot(d,'s_place'); d.b_jeter.click(); ok('jete',len(jet)==1 and d.modifie and d.arbre.topLevelItemCount()==0,jet)
@@ -63,6 +63,12 @@ def g(d):
     ok('lignes',d.table.rowCount()==10); QTimer.singleShot(150,lambda:(lambda x:(shot(x,'s_noms'),x.go.click()))(app.activeModalWidget())); d.b_noms.click(); QTest.qWait(200); ok('a enregistrer','(8)' in d.go.text() or '(7)' in d.go.text(),d.go.text())
     d.table.selectRow(0); d.valeur.setText('Rock'); d.champ.setCurrentIndex(6); d.meme(); shot(d,'s_musique'); QTimer.singleShot(150,lambda:(lambda x:(shot(x,'s_ranger'),x.go.click()))(app.activeModalWidget())); d.b_ranger.click(); QTest.qWait(1500); print(d.info.text()); ok('range fenetre',os.path.isdir(R+'/Édith Piaf'),os.listdir(R)); d.go.isEnabled() and d.go.click()
 modal(lambda:clic(B['musique']),g)
+for c,t in (('musique_noms','Renommer d’après les tags'),('musique_ranger','Ranger par artiste et album')):
+    vus=[]
+    def g(d):
+        QTest.qWait(50); x=app.activeModalWidget(); vus.append(x.windowTitle()); x.reject()
+        y=[z for z in app.topLevelWidgets() if isinstance(z,fmusique.Musique) and z.isVisible()]; QTimer.singleShot(0,y[0].reject)
+    modal(lambda:clic(B[c]),g); ok(c,vus==[t],vus)
 while core.dernier_journal(): print(core.annuler(core.dernier_journal()))
 ok('tout annule',et()==av)
 ok('exceptions',not ex,ex); w.close(); shutil.rmtree(T); print(N[0],'reussis,',N[1],'echecs')

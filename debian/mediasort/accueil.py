@@ -1,4 +1,4 @@
-"""MediaSort - écran d'accueil : un gros bouton par tâche."""
+"""MediaSort - écran d'accueil : un gros bouton par tâche, en quatre sections."""
 import os
 
 from PyQt5.QtCore import QPointF, QRectF, Qt, pyqtSignal
@@ -6,28 +6,34 @@ from PyQt5.QtGui import QColor, QPainter, QPainterPath, QPen, QPixmap
 from PyQt5.QtWidgets import (QCheckBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QScrollArea,
                              QSizePolicy, QVBoxLayout, QWidget)
 
-TOUS, MEDIAS = 'Tous les fichiers', 'Photos et vidéos'
-# clé, titre, fichiers concernés, explication, couleur
-TACHES = [
-    ('doublons', 'Trouver les doublons', 'Tous les fichiers : photos, vidéos, musique, documents…',
-     'Repère les fichiers en double pour libérer de la place', '#24566b'),
-    ('dates', 'Corriger les dates', MEDIAS, 'Trouve les photos dont la date est fausse et la corrige', '#24566b'),
-    ('renommer', 'Renommer', MEDIAS, 'Donne aux photos un nom clair, avec leur date', '#24566b'),
-    ('ranger', 'Ranger par date', MEDIAS, 'Classe les photos dans des dossiers par année et par mois', '#24566b'),
-    ('carte', 'Voir sur une carte', MEDIAS, 'Montre où les photos ont été prises', '#3f7d58'),
-    ('sauvegarde', 'Vérifier une sauvegarde', TOUS, 'Dit si une copie contient bien tous vos fichiers', '#3f7d58'),
-    ('abimes', 'Fichiers abîmés', 'Photos, vidéos, musique, documents, archives',
-     'Repère les fichiers qui ne s’ouvrent plus', '#3f7d58'),
-    ('place', 'Faire de la place', TOUS, 'Montre les fichiers les plus lourds et les vieilles vidéos', '#8a4b2a'),
-    ('ratees', 'Trier les photos ratées', 'Photos', 'Regroupe les floues, les trop sombres et les captures d’écran',
-     '#8a4b2a'),
-    ('lieu', 'Ajouter un lieu', MEDIAS, 'Place sur la carte les photos qui n’ont pas de lieu', '#3f7d58'),
-    ('musique', 'Trier la musique', 'Musique', 'Remplit les tags, renomme et range par artiste et album', '#6a4c93'),
-    ('parcourir', 'Voir tous les fichiers', TOUS, 'Liste détaillée, avec toutes les options', '#6b6558'),
+BLEU, VERT, ORANGE, VIOLET = '#24566b', '#3f7d58', '#b3561c', '#6a4c93'
+# titre de la section, couleur, [(clé, titre, explication)]
+SECTIONS = [
+    ('Tous les fichiers', VERT, [
+        ('doublons', 'Trouver les doublons', 'Compare tout : photos, vidéos, musique, documents…'),
+        ('sauvegarde', 'Vérifier une sauvegarde', 'Dit si une copie contient bien tous vos fichiers'),
+        ('abimes', 'Fichiers abîmés', 'Photos, vidéos, musique et documents qui ne s’ouvrent plus'),
+        ('place', 'Faire de la place', 'Montre les fichiers les plus lourds et les vieilles vidéos'),
+        ('parcourir', 'Voir tous les fichiers', 'Liste détaillée, avec toutes les options'),
+    ]),
+    ('Images et vidéos', ORANGE, [
+        ('dates', 'Corriger les dates', 'Trouve les dates fausses et les corrige'),
+        ('renommer', 'Renommer', 'Donne aux photos un nom clair, avec leur date'),
+        ('ranger', 'Ranger par date', 'Classe dans des dossiers par année et par mois'),
+        ('carte', 'Voir sur une carte', 'Montre où les photos ont été prises'),
+        ('lieu', 'Ajouter un lieu', 'Place sur la carte les photos sans lieu'),
+        ('ratees', 'Trier les photos ratées', 'Photos floues ou trop sombres, captures d’écran'),
+    ]),
+    ('Musique', VIOLET, [
+        ('musique', 'Modifier les tags', 'Titre, artiste, album… à la main ou d’après les noms'),
+        ('musique_noms', 'Renommer les morceaux', 'Donne un nom clair, d’après les tags'),
+        ('musique_ranger', 'Ranger par artiste et album', 'Classe les morceaux dans des dossiers'),
+    ]),
 ]
+COLONNES = 3
 
 
-def icone(cle, couleur, cote=44):
+def icone(cle, couleur, cote=40):
     """Pictogramme blanc sur fond de couleur, dessiné sur une grille de 48."""
     pix = QPixmap(cote * 2, cote * 2)
     pix.fill(Qt.transparent)
@@ -48,10 +54,10 @@ def icone(cle, couleur, cote=44):
     if cle == 'dates':
         q.drawEllipse(QPointF(24, 24), 13, 13)
         trait((24, 16), (24, 24), (30, 28))
-    elif cle == 'renommer':
+    elif cle in ('renommer', 'musique_noms'):
         trait((13, 35), (15, 28), (30, 13), (35, 18), (20, 33), (13, 35))
         trait((26, 36), (36, 36))
-    elif cle == 'ranger':
+    elif cle in ('ranger', 'musique_ranger'):
         trait((11, 35), (11, 14), (20, 14), (23, 18), (37, 18), (37, 35), (11, 35))
         trait((24, 22), (24, 31))
         trait((20, 27.5), (24, 31), (28, 27.5))
@@ -108,35 +114,6 @@ def icone(cle, couleur, cote=44):
     return pix
 
 
-class BoutonTache(QPushButton):
-    def __init__(self, cle, titre, concerne, texte, couleur):
-        super().__init__()
-        self.setObjectName('tache')
-        self.setAccessibleName(titre)
-        self.setAccessibleDescription(f'{concerne}. {texte}')
-        self.setCursor(Qt.PointingHandCursor)
-        self.setMinimumSize(210, 118)
-        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
-        i, t, c, d = QLabel(), QLabel(titre), QLabel(concerne), QLabel(texte)
-        i.setPixmap(icone(cle, couleur))
-        t.setStyleSheet('font-size: 13pt; font-weight: bold')
-        c.setStyleSheet(f'color: {couleur}; font-weight: bold')
-        l, h = QVBoxLayout(self), QHBoxLayout()
-        l.setContentsMargins(14, 12, 14, 8)
-        l.setSpacing(6)
-        h.setSpacing(12)
-        h.addWidget(i)
-        h.addWidget(t, 1)
-        l.addLayout(h)
-        l.addWidget(c)
-        l.addWidget(d)
-        for w in (i, t, c, d):
-            w.setAttribute(Qt.WA_TransparentForMouseEvents)
-        for w in (t, c, d):
-            w.setWordWrap(True)
-        l.addStretch(1)
-
-
 class CheminCourt(QLabel):
     """Chemin sur une seule ligne, raccourci en son milieu s'il est trop long."""
 
@@ -154,31 +131,61 @@ class CheminCourt(QLabel):
         self.setText(self.fontMetrics().elidedText(self.complet, Qt.ElideMiddle, self.width()))
 
 
-class BoutonLarge(QPushButton):
-    """Grande tuile du haut de l'écran : icône à gauche, textes à droite."""
+class BoutonTache(QPushButton):
+    """Tuile : icône à gauche, titre et explications à droite."""
 
     def __init__(self, cle, titre, couleur, *textes):
         super().__init__()
         self.setObjectName('tache')
         self.setAccessibleName(titre)
+        self.setAccessibleDescription(' '.join(w.text() for w in textes))
         self.setCursor(Qt.PointingHandCursor)
-        self.setMinimumSize(300, 88)
-        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+        self.setMinimumSize(200, 74)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         i, t = QLabel(), QLabel(titre)
         i.setPixmap(icone(cle, couleur))
-        t.setStyleSheet('font-size: 13pt; font-weight: bold')
+        t.setStyleSheet('font-size: 12pt; font-weight: bold')
         l, v = QHBoxLayout(self), QVBoxLayout()
-        l.setContentsMargins(16, 12, 16, 10)
-        l.setSpacing(16)
-        v.setSpacing(4)
-        l.addWidget(i, 0, Qt.AlignTop)
+        l.setContentsMargins(12, 7, 10, 7)
+        l.setSpacing(12)
+        v.setSpacing(2)
+        l.addWidget(i)
         l.addLayout(v, 1)
+        v.addStretch(1)
         for w in (t, *textes):
             v.addWidget(w)
             w.setWordWrap(not isinstance(w, CheminCourt))
         v.addStretch(1)
         for w in (i, t, *textes):
             w.setAttribute(Qt.WA_TransparentForMouseEvents)
+
+
+class Section(QFrame):
+    """Bandeau de couleur portant le titre, puis les tuiles sur trois colonnes."""
+
+    def __init__(self, titre, couleur, tuiles):
+        super().__init__()
+        self.setObjectName('section')
+        c = QColor(couleur)
+        self.setStyleSheet(f'QFrame#section {{ border: 1px solid {couleur}; border-radius: 12px; '
+                           f'background: rgba({c.red()}, {c.green()}, {c.blue()}, 38); }}')
+        t = QLabel(titre)
+        t.setWordWrap(True)
+        t.setAlignment(Qt.AlignCenter)
+        t.setFixedWidth(116)
+        t.setStyleSheet(f'background: {couleur}; color: white; font-size: 13pt; font-weight: bold; padding: 6px; '
+                        'border-top-left-radius: 11px; border-bottom-left-radius: 11px')
+        l, g = QHBoxLayout(self), QGridLayout()
+        l.setContentsMargins(0, 0, 0, 0)
+        l.setSpacing(0)
+        l.addWidget(t)
+        l.addLayout(g, 1)
+        g.setContentsMargins(8, 7, 8, 7)
+        g.setSpacing(7)
+        for i, w in enumerate(tuiles):
+            g.addWidget(w, i // COLONNES, i % COLONNES)
+        for i in range(COLONNES):
+            g.setColumnStretch(i, 1)
 
 
 class Accueil(QScrollArea):
@@ -190,40 +197,35 @@ class Accueil(QScrollArea):
         self.setFrameShape(QFrame.NoFrame)
         self.dossier = QLabel()
         self.dossier.setTextFormat(Qt.PlainText)
-        self.dossier.setStyleSheet('color: #24566b; font-weight: bold')
+        self.dossier.setStyleSheet('font-weight: bold')
         self.chemin = CheminCourt()
-        self.changer = BoutonLarge('dossier', 'Dossier à traiter', '#24566b', self.dossier, self.chemin)
-        concerne = QLabel('Doublons, dates, fichiers abîmés')
-        concerne.setStyleSheet('color: #24566b; font-weight: bold')
-        texte = 'Dit en un clic ce qui est à corriger dans ce dossier'
-        self.bilan = BoutonLarge('bilan', 'Faire le bilan', '#24566b', concerne, QLabel(texte))
-        self.bilan.setAccessibleDescription(texte)
+        self.changer = BoutonTache('dossier', 'Dossier à traiter', BLEU, self.dossier, self.chemin)
+        self.bilan = BoutonTache('bilan', 'Faire le bilan', BLEU,
+                                 QLabel('Compte les doublons, les dates douteuses et les fichiers abîmés'))
         self.bilan.clicked.connect(lambda: self.tache.emit('bilan'))
         self.sous = QCheckBox('Avec tous ses sous-dossiers')
         self.message = QLabel()
         self.message.setTextFormat(Qt.PlainText)
-        self.message.setStyleSheet('font-size: 13pt')
-        haut = QHBoxLayout()
-        haut.setSpacing(14)
-        haut.addWidget(self.changer, 1)
-        haut.addWidget(self.bilan, 1)
-        grille = QGridLayout()
-        grille.setSpacing(12)
-        self.boutons = {}
-        for i, (cle, titre, concerne, texte, couleur) in enumerate(TACHES):
-            b = self.boutons[cle] = BoutonTache(cle, titre, concerne, texte, couleur)
-            b.clicked.connect(lambda _, c=cle: self.tache.emit(c))
-            grille.addWidget(b, i // 4, i % 4)
+        self.message.setWordWrap(True)
+        cote = QWidget()
+        c = QVBoxLayout(cote)
+        c.setContentsMargins(8, 0, 0, 0)
+        c.addStretch(1)
+        c.addWidget(self.sous)
+        c.addWidget(self.message)
+        c.addStretch(1)
         w = QWidget()
         l = QVBoxLayout(w)
-        l.setContentsMargins(26, 12, 26, 6)
-        l.setSpacing(10)
-        l.addLayout(haut)
-        m = QHBoxLayout()
-        m.addWidget(self.message, 1)
-        m.addWidget(self.sous)
-        l.addLayout(m)
-        l.addLayout(grille, 1)
+        l.setContentsMargins(20, 10, 20, 4)
+        l.setSpacing(8)
+        l.addWidget(Section('Dossier et bilan', BLEU, [self.changer, self.bilan, cote]), 1)
+        self.boutons = {}
+        for titre, couleur, taches in SECTIONS:
+            for cle, nom, texte in taches:
+                b = self.boutons[cle] = BoutonTache(cle, nom, couleur, QLabel(texte))
+                b.clicked.connect(lambda _, c=cle: self.tache.emit(c))
+            n = (len(taches) + COLONNES - 1) // COLONNES
+            l.addWidget(Section(titre, couleur, [self.boutons[t[0]] for t in taches]), n)
         self.setWidget(w)
 
     def montrer(self, chemin):

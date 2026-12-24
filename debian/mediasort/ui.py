@@ -15,7 +15,7 @@ from PyQt5.QtWidgets import (QAbstractItemView, QAction, QApplication, QCheckBox
 from . import core, doublons, outils, propositions
 from .accueil import Accueil
 
-VERSION = '2.4'
+VERSION = '2.5'
 COLS = ['', 'Nom actuel', 'Prise de vue', 'Date du nom', 'Modification', 'Création', 'Problème de date', 'Nouveau nom',
         'Date retenue', 'Dossier', 'Lieu', 'Correction proposée']
 C_COCHE, C_NOM, C_PRISE, C_DNOM, C_MODIF, C_CREA, C_ANO, C_NOUV, C_RET, C_DOS, C_LIEU, C_PROP = range(12)
@@ -648,7 +648,7 @@ class Fenetre(QMainWindow):
         self.accueil.occupe(bool(self.fil))
         self.b_stop.setVisible(bool(self.fil))
         self.accueil.message.setText('Lecture des fichiers en cours…' if self.fil
-                                     else 'Que voulez-vous faire ?')
+                                     else '')
         j = None if self.fil else core.dernier_journal()
         self.b_annuler.setEnabled(bool(j))
         self.a_annuler.setEnabled(bool(j))
@@ -660,7 +660,8 @@ class Fenetre(QMainWindow):
         if tache == 'bilan':
             return self.avec_liste(self.faire_bilan)
         direct = {'doublons': self.chercher_doublons, 'sauvegarde': self.sauvegarde, 'abimes': self.abimes,
-                  'place': self.place, 'ratees': self.ratees, 'musique': self.musique}
+                  'place': self.place, 'ratees': self.ratees, 'musique': self.musique,
+                  'musique_noms': lambda: self.musique(False), 'musique_ranger': lambda: self.musique(True)}
         if tache in direct:
             direct[tache]()
         else:
@@ -1122,10 +1123,11 @@ class Fenetre(QMainWindow):
             from .menage import Ratees
             self.outil(Ratees(self.racine, self.sous.isChecked(), Apercu, confirmer, self))
 
-    def musique(self):
+    def musique(self, ranger=None):
+        """Ouvre la liste des morceaux, et directement le renommage (False) ou le rangement (True)."""
         if self.racine:
             from .fmusique import Musique
-            self.outil(Musique(self.racine, self.sous.isChecked(), confirmer, self))
+            self.outil(Musique(self.racine, self.sous.isChecked(), confirmer, self, ranger))
 
     def lieu(self):
         if not self.pret():
