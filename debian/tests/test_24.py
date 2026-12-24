@@ -37,7 +37,7 @@ for m in L:
     if m.lisible and m is not p: m.tags.update(M.depuis_nom(m.chemin)); m.tags.update(album='Été : 1983',annee='1983',artiste_album='Piaf',genre='Chanson')
 p.tags.update(piste='4',genre='')
 n,k,e=M.appliquer(L); ok('ecrits',n==8 and not e,(n,e)); L=M.chercher(Z); D={m.nom:m for m in L}
-ok('relus',all(m.tags=={'titre':f'Titre {m.chemin[-4:].strip(".")}','artiste':'Édith Piaf','album':'Été : 1983','artiste_album':'Piaf','annee':'1983','piste':m.nom[1],'genre':'Chanson'} or m.nom=='piste.mp3' for m in L if m.lisible),[m.tags for m in L if m.lisible]); ok('total de pistes garde',M.mutagen.File(D['piste.mp3'].chemin).tags['TRCK'].text==['4/12'] and D['piste.mp3'].tags['genre']==''); ok('version 2.3',M.mutagen.File(D['piste.mp3'].chemin).tags.version[:2]==(2,3))
+ok('relus',all({c:v for c,v in m.tags.items() if v and c!='commentaire'}=={'titre':f'Titre {m.chemin[-4:].strip(".")}','artiste':'Édith Piaf','album':'Été : 1983','artiste_album':'Piaf','annee':'1983','piste':m.nom[1],'genre':'Chanson'} or m.nom=='piste.mp3' for m in L if m.lisible),[m.tags for m in L if m.lisible]); ok('total de pistes garde',M.mutagen.File(D['piste.mp3'].chemin).tags['TRCK'].text==['4/12'] and D['piste.mp3'].tags['genre']==''); ok('version 2.3',M.mutagen.File(D['piste.mp3'].chemin).tags.version[:2]==(2,3))
 ok('son intact',all(son(c)==h for c,h in s0.items())); ok('autres tags gardes',b'garde moi' in open([m.chemin for m in L if m.nom.endswith('flac')][0],'rb').read()); ok('dates gardees',all(os.stat(c).st_mtime_ns==av[c][1] for c in av))
 pl=M.planifier(L,'{piste} - {titre}',Z); n,k,e=M.appliquer(L,pl,vider=Z); ok('ranges',k==len(pl)==8 and not e,(k,len(pl),e)); T2=sorted(os.path.relpath(c,Z) for c in et() if c.startswith(Z)); print(T2); ok('noms',"Piaf/Été -1983/01 - Titre mp3.mp3" in T2 or 'Piaf/Été - 1983/01 - Titre mp3.mp3' in T2); ok('paroles suivent',any(x.startswith('AC-DC') and x.endswith('.lrc') for x in T2)); ok('dossier vide retire',not os.path.exists(Z+'/Nena'))
 for _ in range(2): print(core.annuler(core.dernier_journal()))
@@ -61,7 +61,7 @@ def g(d):
 modal(lambda:(clic(B['lieu']),att(lambda:bool(msgs))),g); ok('inscrits',msgs and msgs[-1]==('Lieu inscrit dans 3 fichier(s).',[]),msgs); w.annuler(); QTest.qWait(300); att(lambda:not w.fil); ok('lieu annule',et()==av)
 def g(d):
     ok('lignes',d.table.rowCount()==10); QTimer.singleShot(150,lambda:(lambda x:(shot(x,'s_noms'),x.go.click()))(app.activeModalWidget())); d.b_noms.click(); QTest.qWait(200); ok('a enregistrer','(8)' in d.go.text() or '(7)' in d.go.text(),d.go.text())
-    d.table.selectRow(0); d.valeur.setText('Rock'); d.champ.setCurrentIndex(6); d.meme(); shot(d,'s_musique'); QTimer.singleShot(150,lambda:(lambda x:(shot(x,'s_ranger'),x.go.click()))(app.activeModalWidget())); d.b_ranger.click(); QTest.qWait(1500); print(d.info.text()); ok('range fenetre',os.path.isdir(R+'/Édith Piaf'),os.listdir(R)); d.go.isEnabled() and d.go.click()
+    d.table.selectRow(0); x=d.fiche.champs['genre']; x.setFocus(); QTest.keyClicks(x,'Rock'); QTest.keyClick(x,Qt.Key_Return); shot(d,'s_musique'); QTimer.singleShot(150,lambda:(lambda x:(shot(x,'s_ranger'),x.go.click()))(app.activeModalWidget())); d.b_ranger.click(); QTest.qWait(1500); print(d.info.text()); ok('range fenetre',os.path.isdir(R+'/Édith Piaf'),os.listdir(R)); d.go.isEnabled() and d.go.click()
 modal(lambda:clic(B['musique']),g)
 for c,t in (('musique_noms','Renommer d’après les tags'),('musique_ranger','Ranger par artiste et album')):
     vus=[]
