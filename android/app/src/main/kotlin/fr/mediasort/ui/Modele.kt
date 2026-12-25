@@ -29,6 +29,7 @@ sealed interface Ecran {
     data object Dates : Ecran
     data object Noms : Ecran
     data object Ranger : Ecran
+    data object Rassembler : Ecran
     data object Doublons : Ecran
     data object Carte : Ecran
     data object Sauvegarde : Ecran
@@ -100,6 +101,7 @@ class Modele(app: Application) : AndroidViewModel(app) {
     var fichiers by mutableStateOf<List<Fichier>?>(null)
     var partiel by mutableStateOf(false)
     var controlePartiel by mutableStateOf(false)
+    private var racineAvant: File? = null
     private var arrete = false
     private var avecTout = false
     var utiliserModif by mutableStateOf(false)
@@ -110,6 +112,7 @@ class Modele(app: Application) : AndroidViewModel(app) {
     var controles by mutableStateOf<List<Controle>?>(null)
     var bilan by mutableStateOf<Bilan?>(null)
     var bilanRacine: File? = null
+    var eparpilles by mutableStateOf<Eparpilles?>(null)
     var gros by mutableStateOf<List<Gros>?>(null)
     var ratees by mutableStateOf<List<Ratee>?>(null)
     var musique by mutableStateOf<List<Morceau>?>(null)
@@ -157,7 +160,7 @@ class Modele(app: Application) : AndroidViewModel(app) {
 
     fun retour() {
         if (pile.size > 1) pile.removeAt(pile.lastIndex)
-        if (pile.size == 1) { doublons = null; aJeter = emptySet(); controles = null; bilan = null; gros = null; ratees = null; musique = null; morceauxCoches = emptySet() }
+        if (pile.size == 1) { doublons = null; aJeter = emptySet(); controles = null; bilan = null; eparpilles = null; gros = null; ratees = null; musique = null; morceauxCoches = emptySet() }
     }
 
     fun accueil() { while (pile.size > 1) retour() }
@@ -173,7 +176,9 @@ class Modele(app: Application) : AndroidViewModel(app) {
         volumes.find { it.first == d }?.let { return it.second }
         val v = Lieux.volumeDe(d)
         val r = d.path.removePrefix(v.path).trimStart('/')
-        return if (r == "DCIM") "Appareil photo" else r.replace("/", " / ")
+        if (r == "DCIM") return "Appareil photo"
+        val carte = volumes.drop(1).find { it.first == v }?.let { it.second + " / " }.orEmpty()
+        return carte + r.replace("/", " / ")
     }
 
     // ------------------------------------------------ travail en arrière-plan
@@ -266,6 +271,28 @@ class Modele(app: Application) : AndroidViewModel(app) {
             suivre(avant, plan.map { it.fichier })
             reevaluer(plan.map { it.fichier })
             message = Message(if (n > 0) "C’est rangé" else "Rien n’a changé", nombre(n, "fichier rangé", "fichiers rangés") + ".", e, n > 0)
+        }
+    }
+
+    fun chercherEparpilles(dest: File) {
+        val r = racine
+        eparpilles = null
+        lancer("Recherche des fichiers", { p, s -> chercherEparpilles(r, dest, p, s) }) {
+            if (arrete) { retour(); message = Message("Recherche arrêtée", "Rien n’a été modifié.") } else eparpilles = it
+        }
+    }
+
+    fun rassembler(plan: List<Etape>, dest: File, vider: Boolean) {
+        val avant = plan.map { it.fichier.chemin }
+        val r = racine
+        lancer("Rassemblement", { p, s -> ranger(plan, r, vider, p, s, "Rassemblement") }) { (n, e) ->
+            signaler(avant + plan.map { it.fichier.chemin })
+            accueil()
+            // la suite se fait sur le nouveau dossier
+            if (n > 0) { racineAvant = r; choisirRacine(dest) }
+            message = Message(if (n == 0) "Rien n’a changé" else if (n < plan.size) "Rassemblement incomplet" else "Tout est rassemblé", nombre(n, "fichier réuni", "fichiers réunis") + " dans « ${nomDossier(dest)} »." +
+                if (n > 0) " MediaSort travaille maintenant sur ce dossier : vous pouvez y chercher les doublons, puis ranger vos photos par date." else "",
+                e, n > 0, if (n > 0) "Chercher les doublons" else "") { aller(Ecran.Doublons) }
         }
     }
 
@@ -415,6 +442,8 @@ class Modele(app: Application) : AndroidViewModel(app) {
         doublons = null
         controles = null
         accueil()
+        // le dossier de travail vient peut-être de disparaître avec l'action annulée
+        if (!racine.isDirectory) choisirRacine(racineAvant?.takeIf { it.isDirectory } ?: volumes[0].first)
         message = Message("Action annulée", nombre(r.retablis, "fichier rétabli", "fichiers rétablis") + ".", r.erreurs)
     }
 

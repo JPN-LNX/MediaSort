@@ -8,6 +8,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.RandomAccessFile
+import java.nio.channels.FileChannel
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.FileAlreadyExistsException
 import java.nio.file.FileSystemException
@@ -15,6 +16,7 @@ import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.NoSuchFileException
 import java.nio.file.StandardCopyOption
+import java.nio.file.StandardOpenOption
 import java.security.MessageDigest
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
@@ -24,6 +26,7 @@ fun IOException.raison(): String = when (this) {
     is FileAlreadyExistsException -> "ce nom est déjà pris"
     is NoSuchFileException, is java.io.FileNotFoundException -> "fichier introuvable ou protégé"
     is java.nio.file.AccessDeniedException -> "accès refusé par le téléphone"
+    is java.io.SyncFailedException -> "mémoire pleine ou retirée"
     is FileSystemException -> reason ?: "refusé par le téléphone"
     else -> if (message?.contains("ENOSPC") == true) "plus de place sur le téléphone" else message ?: "erreur de lecture"
 }
@@ -62,14 +65,30 @@ fun empreinte(f: File, stop: Stop = { false }): String {
     return h.digest().joinToString("") { "%02x".format(it) }
 }
 
+private val RE_COPIE_EN_COURS = Regex("\\.mediasort-[0-9]+\\.tmp")
+
+/** Une coupure de courant ne doit pas effacer l'original avant que la copie porte vraiment son nom sur le disque. */
+private fun fixerSurDisque(f: File) {
+    RandomAccessFile(f, "rw").use { it.fd.sync() }
+    try {
+        FileChannel.open(f.parentFile!!.toPath(), StandardOpenOption.READ).use { it.force(true) }
+    } catch (_: IOException) {
+        // certaines cartes mémoire ne le permettent pas pour un dossier
+    }
+}
+
 /** Copie vérifiée, visible sous son nom définitif seulement une fois complète. */
 fun copierSur(a: File, b: File) {
-    val tmp = File(b.parentFile, ".mediasort-${System.nanoTime()}.tmp")
+    val d = b.parentFile!!
+    if (d.totalSpace > 0 && d.usableSpace < a.length()) throw IOException("plus assez de place à cet endroit")
+    val tmp = File(d, ".mediasort-${System.nanoTime()}.tmp")
     try {
         a.inputStream().use { e -> FileOutputStream(tmp).use { s -> e.copyTo(s, 1 shl 18); s.fd.sync() } }
         tmp.setLastModified(a.lastModified())
         if (empreinte(a) != empreinte(tmp)) throw IOException("la copie ne correspond pas à l’original")
         renommerSansEcraser(tmp, b)
+        fixerSurDisque(b)
+        b.setLastModified(a.lastModified())
     } finally {
         tmp.delete()
     }
@@ -84,9 +103,10 @@ fun deplacer(a: File, b: File) {
             // deux systèmes de fichiers malgré tout
         }
     }
+    val avant = a.length() to a.lastModified()
     copierSur(a, b)
-    if (!a.delete()) {
-        b.delete()
+    if (avant != a.length() to a.lastModified() || !a.delete()) {
+        if (existe(a)) b.delete()       // jamais si l'original a disparu entre-temps
         throw IOException("l’original ne peut pas être retiré")
     }
 }
@@ -111,11 +131,26 @@ class Journal(titre: String) : Closeable {
     private val s = FileOutputStream(chemin)
     private var vide = true
 
-    init { ligne(JSONObject().put("op", "titre").put("texte", titre)) }
+    init {
+        try {
+            ligne(JSONObject().put("op", "titre").put("texte", titre))
+        } catch (e: IOException) {
+            s.close()
+            chemin.delete()     // sinon ce journal vide cacherait la vraie dernière action
+            throw e
+        }
+    }
 
     private fun ligne(o: JSONObject) {
-        s.write((o.toString() + "\n").toByteArray())
-        s.fd.sync()
+        val debut = s.channel.position()
+        try {
+            s.write((o.toString() + "\n").toByteArray())
+            s.fd.sync()
+        } catch (e: IOException) {
+            // mémoire pleine : une ligne à moitié écrite rendrait la suivante illisible
+            s.channel.truncate(debut)
+            throw e
+        }
     }
 
     private fun noter(op: String, vararg v: Pair<String, Any>) {
@@ -124,8 +159,14 @@ class Journal(titre: String) : Closeable {
     }
 
     fun bouger(a: File, b: File) {
-        noter("nom", "de" to a.path, "vers" to b.path)
-        deplacer(a, b)
+        noter("nom", "de" to a.path, "vers" to b.path, "modif" to a.lastModified())
+        try {
+            deplacer(a, b)
+        } catch (e: IOException) {
+            // refusé : l'annulation ne doit pas toucher au fichier qui portait déjà ce nom
+            try { noter("echec") } catch (_: IOException) { }
+            throw e
+        }
     }
 
     fun creerDossiers(d: File) {
@@ -252,8 +293,11 @@ fun poidsOriginaux() = dossierOriginaux().walk().filter { it.isFile }.sumOf { it
 
 fun dernierJournal(): File? = dossierJournaux().listFiles()?.filter { it.name.endsWith(".jsonl") }?.maxByOrNull { it.name }
 
-private fun lireJournal(j: File) = j.readLines().mapNotNull {
-    try { JSONObject(it) } catch (_: JSONException) { null }     // ligne coupée par un arrêt brutal
+private fun lireJournal(j: File): List<JSONObject> {
+    val l = j.readLines().mapNotNull {
+        try { JSONObject(it) } catch (_: JSONException) { null }     // ligne coupée par un arrêt brutal
+    }
+    return l.filterIndexed { i, o -> !(o.optString("op") == "nom" && l.getOrNull(i + 1)?.optString("op") == "echec") }
 }
 
 /** « Renommage de 3 fichier(s) » et sa date. */
@@ -264,6 +308,9 @@ fun titreJournal(j: File): Pair<String, String> {
     return t.ifEmpty { "Dernière action" } to "${n.substring(8, 10)}/${n.substring(5, 7)}/${n.substring(0, 4)} à ${n.substring(11, 13)}h${n.substring(14, 16)}"
 }
 
+/** Chaque fichier du journal est quelque part : les copies interrompues ne servent plus à rien. */
+private fun intacts(ops: List<JSONObject>) = ops.filter { it.optString("op") == "nom" }.all { existe(File(it.getString("vers"))) || existe(File(it.getString("de"))) }
+
 class Annulation(val retablis: Int, val erreurs: List<String>, val touches: List<File>)
 
 /** Défait un journal, en commençant par la fin. */
@@ -273,6 +320,8 @@ fun annuler(journal: File, progression: Progression = { _, _, _ -> }): Annulatio
     val touches = LinkedHashSet<File>()
     val erreurs = ArrayList<String>()
     val apres = ops.filter { it.optString("op") == "date_ok" }.associate { it.getString("fichier") to it.getString("empreinte") }
+    val restes = ops.filter { it.optString("op") == "nom" }.flatMap { listOfNotNull(File(it.getString("vers")).parentFile, File(it.getString("de")).parentFile) }.toSet()
+    for (d in restes) d.listFiles { _, n -> RE_COPIE_EN_COURS.matches(n) }?.takeIf { l -> l.isNotEmpty() && intacts(ops) }?.forEach { it.delete() }
     for ((i, o) in ops.asReversed().withIndex()) {
         val f = File(o.optString("vers").ifEmpty { o.optString("fichier").ifEmpty { o.optString("dossier") } })
         try {
@@ -281,11 +330,17 @@ fun annuler(journal: File, progression: Progression = { _, _, _ -> }): Annulatio
                     val de = File(o.getString("de"))
                     if (!existe(f)) {
                         if (!existe(de)) throw IOException("introuvable")
+                    } else if (Lieux.volumeDe(f) != Lieux.volumeDe(de) && f.isFile && de.isFile && memeContenu(f, de)) {
+                        // coupure entre la copie et le retrait de l'original
+                        Files.delete(f.toPath())
+                        touches += f
                     } else {
                         if (existe(de) && !(de.path.equals(f.path, true) && Files.isSameFile(de.toPath(), f.toPath())))
                             throw IOException("l’ancien nom est déjà pris")
                         de.parentFile?.mkdirs()
                         deplacer(f, de)
+                        // une carte mémoire arrondit les dates à deux secondes
+                        o.optLong("modif").let { if (it > 0 && Math.abs(de.lastModified() - it) in 1..2000) de.setLastModified(it) }
                         faits += de.path
                         touches += f
                         touches += de

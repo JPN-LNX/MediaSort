@@ -76,11 +76,18 @@ fun planifierNoms(fichiers: List<Fichier>, modele: String = MODELE_DEFAUT) {
     }
 }
 
-/** Les retouches (.xmp) et les paroles (.lrc) suivent leur photo ou leur morceau. */
+/** Les retouches (.xmp, .aae), les sous-titres (.srt) et les paroles (.lrc) suivent leur fichier. */
 internal fun suivre(a: File, b: File, j: Journal) {
     File(a.path + ".xmp").let { if (it.isFile) j.bouger(it, File(b.path + ".xmp")) }
-    if (extension(a.name) in MUSIQUES) File(a.parentFile, tige(a.name) + ".lrc").let { x ->
-        val y = File(b.parentFile, tige(b.name) + ".lrc")
+    val suites = when (extension(a.name)) {
+        in MUSIQUES -> listOf(".lrc")
+        in PHOTOS -> listOf(".xmp", ".aae", ".AAE")
+        in VIDEOS -> listOf(".srt", ".aae", ".AAE")
+        else -> emptyList()
+    }
+    for (e in suites) {
+        val x = File(a.parentFile, tige(a.name) + e)
+        val y = File(b.parentFile, tige(b.name) + e)
         if (x.isFile && !existe(y)) j.bouger(x, y)
     }
 }
