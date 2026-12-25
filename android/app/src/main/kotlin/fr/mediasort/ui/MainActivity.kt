@@ -71,6 +71,7 @@ private fun Application(m: Modele) {
             Ecran.Dates -> EcranDates(m)
             Ecran.Noms -> EcranNoms(m)
             Ecran.Ranger -> EcranRanger(m)
+            Ecran.Rassembler -> EcranRassembler(m)
             Ecran.Doublons -> EcranDoublons(m)
             Ecran.Carte -> EcranCarte(m)
             Ecran.Sauvegarde -> EcranSauvegarde(m)
@@ -254,6 +255,7 @@ private fun Accueil(m: Modele) {
         }
         Section("Tous les fichiers", "Photos, vidéos, musique, documents…", Couleurs.vert) {
             BoutonLarge("Trouver les doublons", "Fichiers identiques et photos qui se ressemblent", Icons.Outlined.ContentCopy, Couleurs.vert) { m.aller(Ecran.Doublons) }
+            BoutonLarge("Tout rassembler", "Des fichiers partout ? Réunissez-les dans un seul dossier", Icons.Outlined.MoveToInbox, Couleurs.vert) { m.aller(Ecran.Rassembler) }
             Grille(m, TOUS_FICHIERS, Couleurs.vert)
         }
         Section("Images et vidéos", "", Couleurs.orange) { Grille(m, IMAGES, Couleurs.orange) }
@@ -291,6 +293,7 @@ private fun EcranAide(m: Modele) = Page("Aide", m::retour) {
         for ((t, x) in listOf(
             "Vous gardez toujours la main" to "MediaSort vous montre ce qu’il va faire avant d’agir. « Annuler la dernière action », sur l’accueil, remet tout comme avant.",
             "Où vont les fichiers jetés ?" to "Dans la corbeille de MediaSort. Ils y restent, et prennent de la place, jusqu’à ce que vous la vidiez. Pensez à la vider avant de désinstaller l’application.",
+            "Vous ne retrouvez plus rien ?" to "« Tout rassembler » déplace vos images, vidéos, documents et musiques dans un seul dossier, « Tout rassemblé », classés par type. Les fichiers cachés et ceux de WhatsApp et des autres applications restent à leur place.",
             "Pourquoi une date est-elle fausse ?" to "L’horloge de l’appareil était mal réglée, la photo a été numérisée, ou une copie a changé la date du fichier. MediaSort compare la date inscrite dans la photo, le nom du fichier et celui du dossier. Si une photo est datée très loin de ses voisines numérotées, elle est signalée aussi.",
             "Quelle photo garder ?" to "Quand des photos se ressemblent, « Comparer côte à côte » les montre deux par deux. MediaSort propose la plus grande, puis la plus nette. C’est vous qui choisissez : rien n’est coché d’avance.",
             "Et mes photos WhatsApp ?" to "WhatsApp et les autres applications cherchent leurs fichiers à un endroit précis. MediaSort ne les renomme pas, ne les range pas et ne les coche jamais d’office. Vous pouvez leur donner une date.",
@@ -312,6 +315,6 @@ private fun EcranAide(m: Modele) = Page("Aide", m::retour) {
         }
         Petit("Tags de musique : MusicBrainz, données CC0. Pochettes : Cover Art Archive.")
         Petit("Villes : GeoNames, licence CC BY 4.0. Contours des pays : Natural Earth, domaine public.")
-        Petit("MediaSort pour Android, version 1.11")
+        Petit("MediaSort pour Android, version 1.12")
     }
 }

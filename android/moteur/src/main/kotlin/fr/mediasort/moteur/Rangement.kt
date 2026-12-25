@@ -73,12 +73,13 @@ fun planifierRangement(fichiers: List<Fichier>, dest: File, modele: String, raci
     }
 }
 
-fun ranger(plan: List<Etape>, racine: File, vider: Boolean, progression: Progression, stop: Stop): Pair<Int, List<String>> {
+fun ranger(plan: List<Etape>, racine: File, vider: Boolean, progression: Progression, stop: Stop,
+           titre: String = "Rangement"): Pair<Int, List<String>> {
     val lot = plan.filter { it.etat == Etat.DEPLACER }
     val erreurs = ArrayList<String>()
     val sources = HashSet<File>()
     var ok = 0
-    Journal("Rangement de ${fichiers(lot.size)}").use { j ->
+    Journal("$titre de ${fichiers(lot.size)}").use { j ->
         for ((i, e) in lot.withIndex()) {
             if (stop()) break
             val a = e.fichier.chemin
@@ -92,7 +93,7 @@ fun ranger(plan: List<Etape>, racine: File, vider: Boolean, progression: Progres
             } catch (x: IOException) {
                 erreurs += "${a.name} : ${x.raison()}"
             }
-            progression("Rangement", i + 1, lot.size)
+            progression(titre, i + 1, lot.size)
         }
         if (vider) for (s in sources.sortedByDescending { it.path.length }) {
             var d: File? = s

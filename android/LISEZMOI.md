@@ -10,4 +10,6 @@ La clé est cherchée dans `../signature/` (à la racine du dépôt, ignoré par
 
 Tester : `LC_ALL=C.UTF-8 gradle :moteur:test`, avec exiftool, ffmpeg, python3-pil, python3-mutagen et heif-enc (libheif-examples, libheif-plugin-x265).
 
+`PertesTest` tue l'application, remplit et retire des mémoires pendant « Tout rassembler » (en root pour les montages, sinon ces cas sont passés).
+
 À chaque nouvelle version, augmenter `versionCode` et `versionName` dans `app/build.gradle.kts`.
