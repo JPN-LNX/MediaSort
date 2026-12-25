@@ -121,8 +121,8 @@ def changements():
     M=W+'/usb'; monter(M); open(M+'/v.mp4','w').write('debut'); vrai=core.copier_sur
     def pendant(a,b): vrai(a,b); open(a,'a').write('suite')
     core.copier_sur=pendant; k,e=rassembler([M],D+'2'); core.copier_sur=vrai; ok('modifie pendant la copie : original garde seul',k==0 and open(M+'/v.mp4').read()=='debutsuite' and not any(n for _,_,n in os.walk(D+'2')),(k,e))
-    def abime(a,b): shutil.copyfile(a,b); open(b,'r+').write('X')
-    c2=shutil.copy2; shutil.copy2=abime; k,e=rassembler([M],D+'3'); shutil.copy2=c2; ok('copie abimee refusee',k==0 and open(M+'/v.mp4').read()=='debutsuite' and 'ne correspond pas' in e[0] and not any(n for _,_,n in os.walk(D+'3')),(k,e)); subprocess.run(['umount','-l',M])
+    def abime(a,b): c2(a,b); open(b,'r+').write('X')
+    c2=shutil.copyfile; shutil.copyfile=abime; k,e=rassembler([M],D+'3'); shutil.copyfile=c2; ok('copie abimee refusee',k==0 and open(M+'/v.mp4').read()=='debutsuite' and 'ne correspond pas' in e[0] and not any(n for _,_,n in os.walk(D+'3')),(k,e)); subprocess.run(['umount','-l',M])
     shutil.rmtree(H); os.makedirs(S+'/x'); f('x/a.jpg'); f('b.jpg'); os.link(S+'/b.jpg',S+'/x/b.jpg'); k,e=rassembler([S],D,vider=True); ok('liens durs',k==3 and len(os.listdir(D+'/Images'))==3,e); shutil.rmtree(S); x=core.annuler(core.dernier_journal()); ok('dossier d origine efface entre-temps : recree',not x[1] and os.path.exists(S+'/x/a.jpg') and os.path.exists(S+'/b.jpg'),x)
 def relances():
     D=H+'/Bureau/'+A.NOM; os.makedirs(H+'/Bureau'); E=[]
