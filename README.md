@@ -3,6 +3,7 @@
 MediaSort trie, date, range et vérifie les photos, les vidéos et les autres fichiers. Il fonctionne sans Internet, sous Debian et sous Android. Seule la recherche de tags de musique, facultative, utilise Internet.
 
 - **Trouver les doublons**, pour tous les types de fichiers
+- **Tout rassembler** : réunir dans un seul dossier les images, vidéos, documents et musiques éparpillés
 - **Corriger les dates** incohérentes et **renommer** en masse
 - **Ranger** par année et par mois
 - **Voir les photos sur une carte**
@@ -22,7 +23,7 @@ MediaSort trie, date, range et vérifie les photos, les vidéos et les autres fi
 
 ## Installer
 
-- **Debian :** télécharger [mediasort_2.6.2_all.deb](telechargements/debian/mediasort_2.6.2_all.deb), puis `sudo apt install ./mediasort_2.6.2_all.deb`
+- **Debian :** télécharger [mediasort_2.7_all.deb](telechargements/debian/mediasort_2.7_all.deb), puis `sudo apt install ./mediasort_2.7_all.deb`
 - **Android 8 ou plus :** télécharger [MediaSort-1.11.apk](telechargements/android/MediaSort-1.11.apk) sur le téléphone et l'ouvrir
 
 Les anciennes versions sont dans [telechargements/](telechargements/).

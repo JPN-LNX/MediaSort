@@ -611,11 +611,22 @@ class Journal:
         self.vide = False
         self._ligne(d)
 
+    def noter_lot(self, ops):
+        """Plusieurs opérations d'un coup, avec une seule écriture sur le disque."""
+        if ops:
+            self.vide = False
+            self.f.write(''.join(json.dumps(d) + '\n' for d in ops))
+            self.f.flush()
+            os.fsync(self.f.fileno())
+
     def __enter__(self):
         return self
 
     def __exit__(self, *_):
-        self.f.close()
+        try:
+            self.f.close()
+        except OSError:                 # disque plein : ce qui précède est déjà écrit
+            pass
         if self.vide:
             os.remove(self.chemin)
 
@@ -630,6 +641,18 @@ def empreinte(p, stop=None):
     return h.hexdigest()
 
 
+def _sur_disque(p):
+    """Attend que le fichier ou le dossier soit vraiment écrit, pour qu'une coupure de courant ne l'efface pas."""
+    fd = os.open(p, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    except OSError as e:
+        if e.errno not in (errno.EINVAL, errno.ENOTSUP):    # certains disques réseau ne savent pas le faire
+            raise
+    finally:
+        os.close(fd)
+
+
 def copier_sur(src, dst):
     """Copie vérifiée, visible sous son nom définitif seulement une fois complète."""
     tmp = os.path.join(os.path.dirname(dst), f'.mediasort-{os.getpid()}-{os.path.basename(dst)[:60]}')
@@ -637,7 +660,9 @@ def copier_sur(src, dst):
         shutil.copy2(src, tmp)
         if empreinte(src) != empreinte(tmp):
             raise OSError(errno.EIO, 'la copie ne correspond pas à l’original')
+        _sur_disque(tmp)
         renommer_sans_ecraser(tmp, dst)
+        _sur_disque(os.path.dirname(dst))
     finally:
         if os.path.lexists(tmp):
             os.remove(tmp)
@@ -650,8 +675,17 @@ def deplacer(src, dst):
     except OSError as e:
         if e.errno != errno.EXDEV:
             raise
+        avant = os.stat(src)
         copier_sur(src, dst)
-        os.remove(src)
+        apres = os.stat(src)
+        if (avant.st_size, avant.st_mtime_ns, avant.st_ino) != (apres.st_size, apres.st_mtime_ns, apres.st_ino):
+            os.remove(dst)              # la copie est déjà dépassée : l'original reste seul en place
+            raise OSError(errno.EBUSY, 'modifié pendant la copie, laissé à sa place')
+        try:
+            os.remove(src)
+        except OSError:                 # original protégé : ne pas laisser deux exemplaires
+            os.remove(dst)
+            raise
 
 
 class _Emprunt:
@@ -734,8 +768,15 @@ def _annuler_deplacement(op):
         if not os.path.lexists(op['de']):
             raise OSError(0, 'introuvable')
         return False                    # l'opération n'avait pas eu lieu
+    if os.path.realpath(op['de']) == os.path.realpath(op['vers']):
+        raise OSError(0, 'les deux emplacements sont devenus le même dossier')
     if os.path.lexists(op['de']):
+        # coupure entre la copie vers un autre disque et le retrait de l'original : les deux sont identiques
+        if os.path.isfile(op['de']) and not os.path.islink(op['de']) and empreinte(op['de']) == empreinte(op['vers']):
+            os.remove(op['vers'])
+            return True
         raise OSError(0, "l'ancien nom est déjà pris")
+    os.makedirs(os.path.dirname(op['de']), exist_ok=True)
     deplacer(op['vers'], op['de'])
     return True
 
@@ -781,8 +822,13 @@ def annuler(journal):
                 faits.add(cible)
             elif genre == 'rmdir':
                 os.makedirs(cible, exist_ok=True)
+                if 'mode' in op:
+                    os.chmod(cible, op['mode'])
             elif genre == 'mkdir':
                 try:
+                    for n in os.listdir(cible):     # copie restée inachevée après une coupure
+                        if n.startswith('.mediasort-'):
+                            os.remove(os.path.join(cible, n))
                     os.rmdir(cible)
                 except OSError:
                     pass                # d'autres fichiers y sont arrivés : on garde le dossier

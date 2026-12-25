@@ -30,9 +30,11 @@ class Tache(QThread):
             self.fini.emit(None, str(e) or type(e).__name__)
 
 
-def executer(parent, titre, f):
+def executer(parent, titre, f, arretable=True):
     """Lance f(progression, stop) hors de l'interface. Renvoie (résultat, erreur)."""
     d = QProgressDialog(titre, 'Arrêter', 0, 0, parent)
+    if not arretable:
+        d.setCancelButton(None)
     d.setWindowTitle(titre)
     d.setWindowModality(Qt.WindowModal)
     d.setMinimumDuration(400)
