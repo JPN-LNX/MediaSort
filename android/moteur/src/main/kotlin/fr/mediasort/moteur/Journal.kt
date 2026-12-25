@@ -68,7 +68,7 @@ fun empreinte(f: File, stop: Stop = { false }): String {
 private val RE_COPIE_EN_COURS = Regex("\\.mediasort-[0-9]+\\.tmp")
 
 /** Une coupure de courant ne doit pas effacer l'original avant que la copie porte vraiment son nom sur le disque. */
-private fun fixerSurDisque(f: File) {
+internal fun fixerSurDisque(f: File) {
     RandomAccessFile(f, "rw").use { it.fd.sync() }
     try {
         FileChannel.open(f.parentFile!!.toPath(), StandardOpenOption.READ).use { it.force(true) }

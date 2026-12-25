@@ -72,6 +72,8 @@ private fun Application(m: Modele) {
             Ecran.Noms -> EcranNoms(m)
             Ecran.Ranger -> EcranRanger(m)
             Ecran.Rassembler -> EcranRassembler(m)
+            Ecran.Sauver -> EcranSauver(m)
+            Ecran.Dossiers -> EcranDossiers(m)
             Ecran.Doublons -> EcranDoublons(m)
             Ecran.Carte -> EcranCarte(m)
             Ecran.Sauvegarde -> EcranSauvegarde(m)
@@ -162,8 +164,8 @@ private fun Autorisations(m: Modele) {
         if (!deux || m.accesFichiers) Carton {
             Text(if (deux) "2. Accès aux photos" else "Accès aux fichiers", fontWeight = FontWeight.Bold, fontSize = 19.sp)
             Spacer(Modifier.height(6.dp))
-            Text(if (refus) "L’accord a été refusé. Ouvrez les réglages, puis « Autorisations », et autorisez toutes les photos et vidéos."
-            else "Choisissez « Tout autoriser ». Cela permet aussi de lire le lieu des photos.")
+            Text(if (refus) "L’accord a été refusé. Ouvrez les réglages, puis « Autorisations », et autorisez toutes les photos et vidéos."
+            else "Choisissez « Tout autoriser ». Cela permet aussi de lire le lieu des photos.")
             Spacer(Modifier.height(12.dp))
             GrosBouton(if (refus) "Ouvrir les réglages" else "Autoriser", action = ::demander)
         }
@@ -173,7 +175,9 @@ private fun Autorisations(m: Modele) {
 private class Bouton(val texte: String, val icone: ImageVector, val ecran: Ecran, val precision: String = "")
 
 private val TOUS_FICHIERS = listOf(
+    Bouton("Faire la sauvegarde", Icons.Outlined.Save, Ecran.Sauver, "Sur une clé ou une carte SD"),
     Bouton("Vérifier une sauvegarde", Icons.Outlined.VerifiedUser, Ecran.Sauvegarde),
+    Bouton("Dossiers vides ou en double", Icons.Outlined.FolderCopy, Ecran.Dossiers),
     Bouton("Fichiers abîmés", Icons.Outlined.BrokenImage, Ecran.Abimes),
     Bouton("Faire de la place", Icons.Outlined.CleaningServices, Ecran.Place),
     Bouton("Voir tous les fichiers", Icons.Outlined.GridView, Ecran.Tous),
@@ -192,7 +196,7 @@ private val MUSIQUE = listOf(
     Bouton("Contrôler les tags", Icons.Outlined.FactCheck, Ecran.Musique(Atelier.CONTROLER), "Oublis et incohérences"),
     Bouton("Chercher sur Internet", Icons.Outlined.TravelExplore, Ecran.Musique(Atelier.INTERNET), "Tags et pochettes"),
     Bouton("Remplir les tags", Icons.Outlined.AutoFixHigh, Ecran.Musique(Atelier.REMPLIR), "D’après les noms"),
-    Bouton("Nettoyer les tags", Icons.Outlined.TextFields, Ecran.Musique(Atelier.NETTOYER), "Majuscules, espaces, « feat. »"),
+    Bouton("Nettoyer les tags", Icons.Outlined.TextFields, Ecran.Musique(Atelier.NETTOYER), "Majuscules, espaces, « feat. »"),
     Bouton("Renommer les morceaux", Icons.Outlined.DriveFileRenameOutline, Ecran.Musique(Atelier.RENOMMER), "D’après les tags"),
     Bouton("Ranger par artiste et album", Icons.Outlined.LibraryMusic, Ecran.Musique(Atelier.RANGER)),
 )
@@ -291,11 +295,12 @@ private fun Secondaire(t: String, i: ImageVector, actif: Boolean, modifier: Modi
 private fun EcranAide(m: Modele) = Page("Aide", m::retour) {
     Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), Arrangement.spacedBy(12.dp)) {
         for ((t, x) in listOf(
-            "Vous gardez toujours la main" to "MediaSort vous montre ce qu’il va faire avant d’agir. « Annuler la dernière action », sur l’accueil, remet tout comme avant.",
+            "Vous gardez toujours la main" to "MediaSort vous montre ce qu’il va faire avant d’agir. « Annuler la dernière action », sur l’accueil, remet tout comme avant.",
             "Où vont les fichiers jetés ?" to "Dans la corbeille de MediaSort. Ils y restent, et prennent de la place, jusqu’à ce que vous la vidiez. Pensez à la vider avant de désinstaller l’application.",
-            "Vous ne retrouvez plus rien ?" to "« Tout rassembler » déplace vos images, vidéos, documents et musiques dans un seul dossier, « Tout rassemblé », classés par type. Les fichiers cachés et ceux de WhatsApp et des autres applications restent à leur place.",
+            "Comment marche la sauvegarde ?" to "« Faire la sauvegarde » copie sur une clé ou une carte ce qui est nouveau ou modifié, puis relit chaque copie. Tout se trouve dans « Sauvegarde MediaSort », dans des dossiers ordinaires : vous pouvez l’ouvrir sur un ordinateur. Rien n’y est jamais effacé, même si vous effacez l’original.",
+            "Vous ne retrouvez plus rien ?" to "« Tout rassembler » déplace vos images, vidéos, documents et musiques dans un seul dossier, « Tout rassemblé », classés par type. Les fichiers cachés et ceux de WhatsApp et des autres applications restent à leur place.",
             "Pourquoi une date est-elle fausse ?" to "L’horloge de l’appareil était mal réglée, la photo a été numérisée, ou une copie a changé la date du fichier. MediaSort compare la date inscrite dans la photo, le nom du fichier et celui du dossier. Si une photo est datée très loin de ses voisines numérotées, elle est signalée aussi.",
-            "Quelle photo garder ?" to "Quand des photos se ressemblent, « Comparer côte à côte » les montre deux par deux. MediaSort propose la plus grande, puis la plus nette. C’est vous qui choisissez : rien n’est coché d’avance.",
+            "Quelle photo garder ?" to "Quand des photos se ressemblent, « Comparer côte à côte » les montre deux par deux. MediaSort propose la plus grande, puis la plus nette. C’est vous qui choisissez : rien n’est coché d’avance.",
             "Et mes photos WhatsApp ?" to "WhatsApp et les autres applications cherchent leurs fichiers à un endroit précis. MediaSort ne les renomme pas, ne les range pas et ne les coche jamais d’office. Vous pouvez leur donner une date.",
             "Et ma musique ?" to "Un morceau porte des tags : titre, artiste, album, année, numéro et genre. MediaSort peut les remplir d’après le nom du fichier, ou renommer et ranger les fichiers d’après leurs tags. Le son ne change jamais.",
             "Que fait MediaSort sur Internet ?" to "Une seule chose, et seulement si vous le demandez : chercher les tags et la pochette d’une musique dans les bases libres MusicBrainz et Cover Art Archive. Seuls l’artiste et l’album, ou le titre, sont envoyés, avec l’adresse de la page GitHub de MediaSort. Vos fichiers ne quittent jamais le téléphone.",
@@ -315,6 +320,6 @@ private fun EcranAide(m: Modele) = Page("Aide", m::retour) {
         }
         Petit("Tags de musique : MusicBrainz, données CC0. Pochettes : Cover Art Archive.")
         Petit("Villes : GeoNames, licence CC BY 4.0. Contours des pays : Natural Earth, domaine public.")
-        Petit("MediaSort pour Android, version 1.12")
+        Petit("MediaSort pour Android, version 1.13")
     }
 }

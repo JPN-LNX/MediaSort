@@ -71,7 +71,7 @@ fun choisis(o: Origine, genres: Set<String>, sansPetites: Boolean) =
     o.fichiers.filter { f -> typeDe(f.chemin).let { it in genres && !(sansPetites && it == "Photos" && f.taille < PETITE_IMAGE) } }
 
 /** La mémoire du téléphone confond « É » et « é », et les deux façons d'écrire un accent. */
-private fun simplifie(n: String) = Normalizer.normalize(n, Normalizer.Form.NFC).lowercase()
+internal fun simplifie(n: String) = Normalizer.normalize(n, Normalizer.Form.NFC).lowercase()
 
 /** « photo (2).jpg », sans dépasser la longueur permise pour un nom. */
 private fun numeroter(nom: String, k: Int): String {

@@ -8,8 +8,8 @@ MediaSort trie, date, range et vérifie les photos, les vidéos et les autres fi
 - **Corriger les dates** incohérentes et **renommer** en masse
 - **Ranger** par année et par mois
 - **Voir les photos sur une carte**
-- **Faire la sauvegarde** sur une clé ou un disque, avec contrôle de chaque copie (Debian)
-- Trouver les **dossiers vides ou en double** (Debian)
+- **Faire la sauvegarde** sur une clé, un disque ou une carte SD, avec contrôle de chaque copie
+- Trouver les **dossiers vides ou en double**
 - **Ranger les documents** : factures, banque, santé, impôts…, d'après leur nom et leur texte, sans Internet (Debian)
 - **Tri rapide** : les photos défilent une par une, à droite on garde, à gauche on jette (Debian)
 - **Vérifier une sauvegarde** et repérer les **fichiers abîmés**
@@ -26,12 +26,14 @@ MediaSort trie, date, range et vérifie les photos, les vidéos et les autres fi
 
 ![Accueil sous Android](captures/android/apercu-1.12.png)
 
+![Sauvegarde et dossiers en double sous Android](captures/android/apercu-1.13.png)
+
 ![Tags de musique sous Android](captures/android/apercu-1.11.png)
 
 ## Installer
 
 - **Debian :** télécharger [mediasort_3.0_all.deb](telechargements/debian/mediasort_3.0_all.deb), puis `sudo apt install ./mediasort_3.0_all.deb`
-- **Android 8 ou plus :** télécharger [MediaSort-1.12.apk](telechargements/android/MediaSort-1.12.apk) sur le téléphone et l'ouvrir
+- **Android 8 ou plus :** télécharger [MediaSort-1.13.apk](telechargements/android/MediaSort-1.13.apk) sur le téléphone et l'ouvrir
 
 Les anciennes versions sont dans [telechargements/](telechargements/).
 
