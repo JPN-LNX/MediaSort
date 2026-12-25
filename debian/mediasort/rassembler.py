@@ -265,10 +265,10 @@ def manque_de_place(fichiers, dest):
     return max(0, besoin - int(shutil.disk_usage(d).free * .95)) if besoin else 0
 
 
-def appliquer(plan, racines, vider=False, progression=None, stop=None):
+def appliquer(plan, racines, vider=False, progression=None, stop=None, titre='Tout rassembler'):
     """Déplace selon le plan, sans rien écraser. Une seule annulation. Renvoie (nombre déplacé, erreurs)."""
     ok, erreurs, sources, vu = 0, [], set(), time.monotonic()
-    with core.Journal(f'Tout rassembler : {len(plan)} fichier(s)') as j:
+    with core.Journal(f'{titre} : {len(plan)} fichier(s)') as j:
         for i in range(0, len(plan), LOT):
             if stop and stop():
                 break

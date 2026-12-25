@@ -17,7 +17,7 @@ SECTIONS = [
         ('abimes', 'Fichiers abîmés', 'Fichiers qui ne s’ouvrent plus'),
         ('place', 'Faire de la place', 'Fichiers les plus lourds, vieilles vidéos'),
         ('dossiers', 'Dossiers vides ou en double', 'Trouve les dossiers inutiles'),
-        ('parcourir', 'Voir tous les fichiers', 'Liste détaillée, avec toutes les options'),
+        ('documents', 'Ranger les documents', 'Factures, banque, santé, impôts…'),
     ]),
     ('Images et vidéos', ORANGE, [
         ('dates', 'Corriger les dates', 'Trouve les dates fausses et les corrige'),
@@ -25,6 +25,7 @@ SECTIONS = [
         ('ranger', 'Ranger par date', 'Un dossier par année et par mois'),
         ('carte', 'Voir sur une carte', 'Montre où les photos ont été prises'),
         ('lieu', 'Ajouter un lieu', 'Place sur la carte les photos sans lieu'),
+        ('tri', 'Tri rapide', 'Une par une : à droite garder, à gauche jeter'),
         ('ratees', 'Trier les photos ratées', 'Floues, trop sombres, captures d’écran'),
     ]),
     ('Musique', VIOLET, [
@@ -33,6 +34,7 @@ SECTIONS = [
         ('musique_ranger', 'Ranger par artiste et album', 'Classe les morceaux dans des dossiers'),
     ]),
 ]
+EN_HAUT = [('parcourir', 'Voir tous les fichiers', 'Liste détaillée, avec toutes les options')]
 COLONNES = 4
 
 
@@ -100,6 +102,15 @@ def icone(cle, couleur, cote=34):
         trait((13, 27), (13, 37), (35, 37), (35, 27))
         trait((24, 11), (24, 29))
         trait((17.5, 22.5), (24, 29), (30.5, 22.5))
+    elif cle == 'tri':
+        q.drawRoundedRect(QRectF(17, 12, 14, 24), 2, 2)
+        trait((12, 19), (8, 24), (12, 29))
+        trait((36, 19), (40, 24), (36, 29))
+    elif cle == 'documents':
+        trait((14, 11), (28, 11), (34, 17), (34, 37), (14, 37), (14, 11))
+        trait((20, 21), (28, 21))
+        trait((20, 26), (28, 26))
+        trait((20, 31), (25, 31))
     elif cle == 'dossiers':
         trait((10, 31), (10, 13), (17, 13), (20, 17), (31, 17), (31, 31), (10, 31))
         trait((36, 22), (38, 22), (38, 37), (17, 37), (17, 36))
@@ -178,7 +189,7 @@ class BoutonTache(QPushButton):
 class Section(QFrame):
     """Bandeau de couleur portant le titre, puis les tuiles sur quatre colonnes."""
 
-    def __init__(self, titre, couleur, tuiles):
+    def __init__(self, titre, couleur, tuiles, bas=None):
         super().__init__()
         self.setObjectName('section')
         c = QColor(couleur)
@@ -201,6 +212,8 @@ class Section(QFrame):
             g.addWidget(w, i // COLONNES, i % COLONNES)
         for i in range(COLONNES):
             g.setColumnStretch(i, 1)
+        if bas:
+            g.addWidget(bas, 1, 0, 1, COLONNES)
 
 
 class Accueil(QScrollArea):
@@ -223,22 +236,22 @@ class Accueil(QScrollArea):
         self.message.setTextFormat(Qt.PlainText)
         self.message.setWordWrap(True)
         cote = QWidget()
-        c = QVBoxLayout(cote)
-        c.setContentsMargins(8, 0, 0, 0)
-        c.addStretch(1)
+        c = QHBoxLayout(cote)
+        c.setContentsMargins(4, 0, 4, 0)
         c.addWidget(self.sous)
-        c.addWidget(self.message)
-        c.addStretch(1)
+        c.addWidget(self.message, 1)
         w = QWidget()
         l = QVBoxLayout(w)
         l.setContentsMargins(20, 10, 20, 4)
         l.setSpacing(8)
-        l.addWidget(Section('Dossier et bilan', BLEU, [self.changer, self.bilan, cote]), 1)
         self.boutons = {}
-        for titre, couleur, taches in SECTIONS:
+        for _, couleur, taches in (('', BLEU, EN_HAUT), *SECTIONS):
             for cle, nom, texte in taches:
                 b = self.boutons[cle] = BoutonTache(cle, nom, couleur, QLabel(texte))
                 b.clicked.connect(lambda _, c=cle: self.tache.emit(c))
+        l.addWidget(Section('Dossier et bilan', BLEU, [self.changer, self.bilan, *(self.boutons[t[0]] for t in EN_HAUT)],
+                            cote), 1)
+        for titre, couleur, taches in SECTIONS:
             n = (len(taches) + COLONNES - 1) // COLONNES
             l.addWidget(Section(titre, couleur, [self.boutons[t[0]] for t in taches]), n)
         self.setWidget(w)

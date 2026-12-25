@@ -15,7 +15,7 @@ from PyQt5.QtWidgets import (QAbstractItemView, QAction, QApplication, QCheckBox
 from . import core, doublons, outils, propositions
 from .accueil import Accueil
 
-VERSION = '2.8'
+VERSION = '2.9'
 COLS = ['', 'Nom actuel', 'Prise de vue', 'Date du nom', 'Modification', 'Création', 'Problème de date', 'Nouveau nom',
         'Date retenue', 'Dossier', 'Lieu', 'Correction proposée']
 C_COCHE, C_NOM, C_PRISE, C_DNOM, C_MODIF, C_CREA, C_ANO, C_NOUV, C_RET, C_DOS, C_LIEU, C_PROP = range(12)
@@ -582,6 +582,7 @@ class Fenetre(QMainWindow):
                 ('Tout rassembler…', 'rassembler', None), ('Ranger par date…', 'ranger', 'Ctrl+R'),
                 ('Voir sur une carte…', 'carte', 'Ctrl+M'), ('Faire la sauvegarde…', 'copie', 'Ctrl+S'),
                 ('Vérifier une sauvegarde…', 'sauvegarde', None), ('Dossiers vides ou en double…', 'dossiers', None),
+                ('Ranger les documents…', 'documents', None), ('Tri rapide…', 'tri', None),
                 ('Fichiers abîmés…', 'abimes', None), ('Faire de la place…', 'place', None),
                 ('Trier les photos ratées…', 'ratees', None), ('Ajouter un lieu…', 'lieu', None),
                 ('Trier la musique…', 'musique', None)):
@@ -661,8 +662,8 @@ class Fenetre(QMainWindow):
             return
         if tache == 'bilan':
             return self.avec_liste(self.faire_bilan)
-        direct = {'doublons': self.chercher_doublons, 'sauvegarde': self.sauvegarde, 'copie': self.copie, 'dossiers': self.dossiers,
-                  'abimes': self.abimes,
+        direct = {'doublons': self.chercher_doublons, 'sauvegarde': self.sauvegarde, 'copie': self.copie,
+                  'dossiers': self.dossiers, 'documents': self.documents, 'tri': self.tri, 'abimes': self.abimes,
                   'place': self.place, 'rassembler': self.rassembler, 'ratees': self.ratees, 'musique': self.musique,
                   'musique_noms': lambda: self.musique(False), 'musique_ranger': lambda: self.musique(True)}
         if tache in direct:
@@ -1130,6 +1131,19 @@ class Fenetre(QMainWindow):
         if self.racine:
             from .fdossiers import Dossiers
             self.outil(Dossiers(self.racine, confirmer, self))
+
+    def tri(self):
+        if self.racine:
+            from .tri import Tri
+            self.outil(Tri(self.racine, self.sous.isChecked(), confirmer, self))
+
+    def documents(self):
+        if self.racine:
+            from .fdocuments import Documents
+            d = Documents(self.racine, self.sous.isChecked(), Apercu, confirmer, self)
+            self.outil(d)
+            if d.resume:
+                self.bilan(d.resume, d.erreurs)
 
     def rassembler(self):
         from .frassembler import Rassembler
