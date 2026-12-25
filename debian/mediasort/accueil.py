@@ -10,31 +10,33 @@ BLEU, VERT, ORANGE, VIOLET = '#24566b', '#3f7d58', '#b3561c', '#6a4c93'
 # titre de la section, couleur, [(clé, titre, explication)]
 SECTIONS = [
     ('Tous les fichiers', VERT, [
-        ('doublons', 'Trouver les doublons', 'Compare tout : photos, vidéos, musique, documents…'),
-        ('rassembler', 'Tout rassembler', 'Réunit au même endroit les fichiers éparpillés partout'),
-        ('sauvegarde', 'Vérifier une sauvegarde', 'Dit si une copie contient bien tous vos fichiers'),
-        ('abimes', 'Fichiers abîmés', 'Photos, vidéos, musique et documents qui ne s’ouvrent plus'),
-        ('place', 'Faire de la place', 'Montre les fichiers les plus lourds et les vieilles vidéos'),
+        ('doublons', 'Trouver les doublons', 'Photos, vidéos, musique, documents…'),
+        ('rassembler', 'Tout rassembler', 'Réunit au même endroit les fichiers éparpillés'),
+        ('copie', 'Faire la sauvegarde', 'Copie vos fichiers sur une clé ou un disque'),
+        ('sauvegarde', 'Vérifier une sauvegarde', 'Dit si une copie contient bien tout'),
+        ('abimes', 'Fichiers abîmés', 'Fichiers qui ne s’ouvrent plus'),
+        ('place', 'Faire de la place', 'Fichiers les plus lourds, vieilles vidéos'),
+        ('dossiers', 'Dossiers vides ou en double', 'Trouve les dossiers inutiles'),
         ('parcourir', 'Voir tous les fichiers', 'Liste détaillée, avec toutes les options'),
     ]),
     ('Images et vidéos', ORANGE, [
         ('dates', 'Corriger les dates', 'Trouve les dates fausses et les corrige'),
         ('renommer', 'Renommer', 'Donne aux photos un nom clair, avec leur date'),
-        ('ranger', 'Ranger par date', 'Classe dans des dossiers par année et par mois'),
+        ('ranger', 'Ranger par date', 'Un dossier par année et par mois'),
         ('carte', 'Voir sur une carte', 'Montre où les photos ont été prises'),
         ('lieu', 'Ajouter un lieu', 'Place sur la carte les photos sans lieu'),
-        ('ratees', 'Trier les photos ratées', 'Photos floues ou trop sombres, captures d’écran'),
+        ('ratees', 'Trier les photos ratées', 'Floues, trop sombres, captures d’écran'),
     ]),
     ('Musique', VIOLET, [
-        ('musique', 'Modifier les tags', 'Tags, pochettes, nettoyage, contrôle, Internet'),
+        ('musique', 'Modifier les tags', 'Tags, pochettes, contrôle, Internet'),
         ('musique_noms', 'Renommer les morceaux', 'Donne un nom clair, d’après les tags'),
         ('musique_ranger', 'Ranger par artiste et album', 'Classe les morceaux dans des dossiers'),
     ]),
 ]
-COLONNES = 3
+COLONNES = 4
 
 
-def icone(cle, couleur, cote=40):
+def icone(cle, couleur, cote=34):
     """Pictogramme blanc sur fond de couleur, dessiné sur une grille de 48."""
     pix = QPixmap(cote * 2, cote * 2)
     pix.fill(Qt.transparent)
@@ -94,6 +96,13 @@ def icone(cle, couleur, cote=40):
         q.drawRoundedRect(QRectF(13, 12, 22, 26), 3, 3)
         trait((20, 10.5), (28, 10.5))
         trait((18.5, 25.5), (22.5, 29.5), (30, 21))
+    elif cle == 'copie':
+        trait((13, 27), (13, 37), (35, 37), (35, 27))
+        trait((24, 11), (24, 29))
+        trait((17.5, 22.5), (24, 29), (30.5, 22.5))
+    elif cle == 'dossiers':
+        trait((10, 31), (10, 13), (17, 13), (20, 17), (31, 17), (31, 31), (10, 31))
+        trait((36, 22), (38, 22), (38, 37), (17, 37), (17, 36))
     elif cle == 'doublons':
         q.drawRoundedRect(QRectF(11, 11, 18, 20), 3, 3)
         trait((34, 18), (37, 18), (37, 38), (19, 38), (19, 36))
@@ -146,14 +155,14 @@ class BoutonTache(QPushButton):
         self.setAccessibleName(titre)
         self.setAccessibleDescription(' '.join(w.text() for w in textes))
         self.setCursor(Qt.PointingHandCursor)
-        self.setMinimumSize(200, 74)
+        self.setMinimumSize(200, 62)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         i, t = QLabel(), QLabel(titre)
         i.setPixmap(icone(cle, couleur))
-        t.setStyleSheet('font-size: 12pt; font-weight: bold')
+        t.setStyleSheet('font-size: 11pt; font-weight: bold')
         l, v = QHBoxLayout(self), QVBoxLayout()
-        l.setContentsMargins(12, 7, 10, 7)
-        l.setSpacing(12)
+        l.setContentsMargins(9, 5, 5, 5)
+        l.setSpacing(9)
         v.setSpacing(2)
         l.addWidget(i)
         l.addLayout(v, 1)
@@ -167,7 +176,7 @@ class BoutonTache(QPushButton):
 
 
 class Section(QFrame):
-    """Bandeau de couleur portant le titre, puis les tuiles sur trois colonnes."""
+    """Bandeau de couleur portant le titre, puis les tuiles sur quatre colonnes."""
 
     def __init__(self, titre, couleur, tuiles):
         super().__init__()
@@ -178,8 +187,8 @@ class Section(QFrame):
         t = QLabel(titre)
         t.setWordWrap(True)
         t.setAlignment(Qt.AlignCenter)
-        t.setFixedWidth(116)
-        t.setStyleSheet(f'background: {couleur}; color: white; font-size: 13pt; font-weight: bold; padding: 6px; '
+        t.setFixedWidth(100)
+        t.setStyleSheet(f'background: {couleur}; color: white; font-size: 12pt; font-weight: bold; padding: 6px; '
                         'border-top-left-radius: 11px; border-bottom-left-radius: 11px')
         l, g = QHBoxLayout(self), QGridLayout()
         l.setContentsMargins(0, 0, 0, 0)
@@ -207,7 +216,7 @@ class Accueil(QScrollArea):
         self.chemin = CheminCourt()
         self.changer = BoutonTache('dossier', 'Dossier à traiter', BLEU, self.dossier, self.chemin)
         self.bilan = BoutonTache('bilan', 'Faire le bilan', BLEU,
-                                 QLabel('Compte les doublons, les dates douteuses et les fichiers abîmés'))
+                                 QLabel('Doublons, dates douteuses, fichiers abîmés'))
         self.bilan.clicked.connect(lambda: self.tache.emit('bilan'))
         self.sous = QCheckBox('Avec tous ses sous-dossiers')
         self.message = QLabel()
@@ -235,7 +244,7 @@ class Accueil(QScrollArea):
         self.setWidget(w)
 
     def montrer(self, chemin):
-        self.dossier.setText((os.path.basename(chemin) or chemin) + ' (cliquez pour changer)')
+        self.dossier.setText((os.path.basename(chemin) or chemin) + ' (changer)')
         self.chemin.regler(chemin)
         self.changer.setToolTip(chemin)
         self.changer.setAccessibleDescription(chemin)

@@ -679,14 +679,36 @@ def _sur_disque(p):
         os.close(fd)
 
 
+def oublier_cache(p):
+    """La prochaine lecture viendra du disque, et non de la mémoire : elle contrôle vraiment ce qui est écrit."""
+    fd = os.open(p, os.O_RDONLY)
+    try:
+        os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
+    except OSError:
+        pass
+    finally:
+        os.close(fd)
+
+
+def copier_attributs(src, dst):
+    """Dates et droits. Certains disques n'ont pas de droits : la date seule suffit alors."""
+    try:
+        shutil.copystat(src, dst)
+    except OSError:
+        st = os.stat(src)
+        os.utime(dst, ns=(st.st_atime_ns, st.st_mtime_ns))
+
+
 def copier_sur(src, dst):
     """Copie vérifiée, visible sous son nom définitif seulement une fois complète."""
     tmp = os.path.join(os.path.dirname(dst), f'.mediasort-{os.getpid()}-{os.path.basename(dst)[:60]}')
     try:
-        shutil.copy2(src, tmp)
+        shutil.copyfile(src, tmp)
+        copier_attributs(src, tmp)
+        _sur_disque(tmp)
+        oublier_cache(tmp)
         if empreinte(src) != empreinte(tmp):
             raise OSError(errno.EIO, 'la copie ne correspond pas à l’original')
-        _sur_disque(tmp)
         renommer_sans_ecraser(tmp, dst)
         try:
             _sur_disque(os.path.dirname(dst))
