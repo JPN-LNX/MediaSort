@@ -11,6 +11,7 @@ BLEU, VERT, ORANGE, VIOLET = '#24566b', '#3f7d58', '#b3561c', '#6a4c93'
 SECTIONS = [
     ('Tous les fichiers', VERT, [
         ('doublons', 'Trouver les doublons', 'Compare tout : photos, vidéos, musique, documents…'),
+        ('rassembler', 'Tout rassembler', 'Réunit au même endroit les fichiers éparpillés partout'),
         ('sauvegarde', 'Vérifier une sauvegarde', 'Dit si une copie contient bien tous vos fichiers'),
         ('abimes', 'Fichiers abîmés', 'Photos, vidéos, musique et documents qui ne s’ouvrent plus'),
         ('place', 'Faire de la place', 'Montre les fichiers les plus lourds et les vieilles vidéos'),
@@ -61,6 +62,11 @@ def icone(cle, couleur, cote=40):
         trait((11, 35), (11, 14), (20, 14), (23, 18), (37, 18), (37, 35), (11, 35))
         trait((24, 22), (24, 31))
         trait((20, 27.5), (24, 31), (28, 27.5))
+    elif cle == 'rassembler':
+        q.drawEllipse(QPointF(24, 24), 4, 4)
+        for a, b in (((11, 11), (18, 18)), ((37, 11), (30, 18)), ((11, 37), (18, 30)), ((37, 37), (30, 30))):
+            trait(a, b)
+            trait((b[0], a[1] + (b[1] - a[1]) * .4), b, (a[0] + (b[0] - a[0]) * .4, b[1]))
     elif cle == 'place':
         trait((11, 14), (37, 14))
         trait((11, 24), (29, 24))

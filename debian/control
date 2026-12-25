@@ -1,5 +1,5 @@
 Package: mediasort
-Version: 2.6.2
+Version: 2.7
 Architecture: all
 Maintainer: MediaSort <mediasort@localhost>
 Installed-Size: 2928
@@ -12,8 +12,9 @@ Replaces: chronotri
 Description: Trie, date, range et vérifie les photos, vidéos et autres fichiers
  Signale les dates incohérentes, renomme en masse, écrit la bonne date ou un
  lieu dans les photos, range par année et par mois, trouve les doublons de tous
- types, les fichiers lourds, les photos ratées et les fichiers abîmés, vérifie
- une sauvegarde et affiche les photos sur une carte. Remplit les tags de la
- musique et leurs pochettes, les nettoie, les contrôle, puis renomme et range les
- morceaux. Fonctionne sans Internet, sauf la recherche de tags dans MusicBrainz,
- faite seulement à la demande.
+ types, rassemble au même endroit les fichiers éparpillés, trouve les fichiers
+ lourds, les photos ratées et les fichiers abîmés, vérifie une sauvegarde et
+ affiche les photos sur une carte. Remplit les tags de la musique et leurs
+ pochettes, les nettoie, les contrôle, puis renomme et range les morceaux.
+ Fonctionne sans Internet, sauf la recherche de tags dans MusicBrainz, faite
+ seulement à la demande.

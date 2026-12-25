@@ -15,7 +15,7 @@ from PyQt5.QtWidgets import (QAbstractItemView, QAction, QApplication, QCheckBox
 from . import core, doublons, outils, propositions
 from .accueil import Accueil
 
-VERSION = '2.6.2'
+VERSION = '2.7'
 COLS = ['', 'Nom actuel', 'Prise de vue', 'Date du nom', 'Modification', 'Création', 'Problème de date', 'Nouveau nom',
         'Date retenue', 'Dossier', 'Lieu', 'Correction proposée']
 C_COCHE, C_NOM, C_PRISE, C_DNOM, C_MODIF, C_CREA, C_ANO, C_NOUV, C_RET, C_DOS, C_LIEU, C_PROP = range(12)
@@ -578,7 +578,8 @@ class Fenetre(QMainWindow):
         m.addSeparator()
         for titre, c, touche in (
                 ('Faire le bilan du dossier…', 'bilan', 'Ctrl+B'),
-                ('Trouver les doublons…', 'doublons', 'Ctrl+D'), ('Ranger par date…', 'ranger', 'Ctrl+R'),
+                ('Trouver les doublons…', 'doublons', 'Ctrl+D'),
+                ('Tout rassembler…', 'rassembler', None), ('Ranger par date…', 'ranger', 'Ctrl+R'),
                 ('Voir sur une carte…', 'carte', 'Ctrl+M'), ('Vérifier une sauvegarde…', 'sauvegarde', None),
                 ('Fichiers abîmés…', 'abimes', None), ('Faire de la place…', 'place', None),
                 ('Trier les photos ratées…', 'ratees', None), ('Ajouter un lieu…', 'lieu', None),
@@ -660,7 +661,7 @@ class Fenetre(QMainWindow):
         if tache == 'bilan':
             return self.avec_liste(self.faire_bilan)
         direct = {'doublons': self.chercher_doublons, 'sauvegarde': self.sauvegarde, 'abimes': self.abimes,
-                  'place': self.place, 'ratees': self.ratees, 'musique': self.musique,
+                  'place': self.place, 'rassembler': self.rassembler, 'ratees': self.ratees, 'musique': self.musique,
                   'musique_noms': lambda: self.musique(False), 'musique_ranger': lambda: self.musique(True)}
         if tache in direct:
             direct[tache]()
@@ -1118,6 +1119,18 @@ class Fenetre(QMainWindow):
             from .menage import Place
             self.outil(Place(self.racine, self.sous.isChecked(), Apercu, confirmer, self))
 
+    def rassembler(self):
+        from .frassembler import Rassembler
+        d = Rassembler(confirmer, self)
+        self.outil(d)
+        if d.resume:
+            t = d.resume
+            if d.arrivee:
+                self.choisir(d.arrivee)     # les autres boutons travaillent maintenant sur ce dossier
+                t += ('\n\nC’est maintenant le dossier à traiter : vous pouvez y chercher les doublons, corriger les '
+                      'dates ou ranger par date.')
+            self.bilan(t, d.erreurs)
+
     def ratees(self):
         if self.racine:
             from .menage import Ratees
@@ -1166,11 +1179,8 @@ class Fenetre(QMainWindow):
         t = core.titre_journal(ops)
         if not confirmer(self, 'Annuler', f'Annuler cette action ?\n\n{t}, le {core.date_journal(j)}', 'Annuler cette action'):
             return
-        QApplication.setOverrideCursor(Qt.WaitCursor)
-        try:
-            n, err = core.annuler(j)
-        finally:
-            QApplication.restoreOverrideCursor()
+        r, e = outils.executer(self, 'Annulation', lambda *_: core.annuler(j), arretable=False)
+        n, err = r or (0, [e])
         self.bilan(f'{n} fichier(s) sont revenus à leur état précédent.', err)
         if self.racine:
             self.adresse.setText(self.racine)
