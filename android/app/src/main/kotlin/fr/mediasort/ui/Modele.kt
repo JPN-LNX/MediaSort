@@ -3,8 +3,10 @@ package fr.mediasort.ui
 import android.Manifest
 import android.app.Application
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.MediaScannerConnection
+import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.os.storage.StorageManager
@@ -30,6 +32,8 @@ sealed interface Ecran {
     data object Noms : Ecran
     data object Ranger : Ecran
     data object Rassembler : Ecran
+    data object Sauver : Ecran
+    data object Dossiers : Ecran
     data object Doublons : Ecran
     data object Carte : Ecran
     data object Sauvegarde : Ecran
@@ -81,6 +85,9 @@ class Message(
     val bouton: String = "", val action: () -> Unit = {}
 )
 
+/** Où va la sauvegarde. [adresse] : un chemin pour une carte SD, ou l'adresse donnée par le sélecteur d'Android. */
+class Destination(val adresse: String, val nom: String)
+
 class Modele(app: Application) : AndroidViewModel(app) {
     private val ctx: Context get() = getApplication()
     private val reglages = app.getSharedPreferences("mediasort", 0)
@@ -113,6 +120,13 @@ class Modele(app: Application) : AndroidViewModel(app) {
     var bilan by mutableStateOf<Bilan?>(null)
     var bilanRacine: File? = null
     var eparpilles by mutableStateOf<Eparpilles?>(null)
+    var planSauvegarde by mutableStateOf<PlanSauvegarde?>(null)
+    var placeLibre: Long? = null
+    private var coffre: Coffre? = null
+    var destination by mutableStateOf<Destination?>(null)
+        private set
+    var dossiers by mutableStateOf<Dossiers?>(null)
+    var dossiersCoches by mutableStateOf<Set<File>>(emptySet())
     var gros by mutableStateOf<List<Gros>?>(null)
     var ratees by mutableStateOf<List<Ratee>?>(null)
     var musique by mutableStateOf<List<Morceau>?>(null)
@@ -123,6 +137,7 @@ class Modele(app: Application) : AndroidViewModel(app) {
         Geo.ouvrir = { ctx.assets.open(it) }
         reprendre()
         reglages.getString("dossier", null)?.let { File(it) }?.takeIf { it.isDirectory }?.let { racine = it }
+        reglages.getString("sauvegarde", null)?.let { a -> destination = Destination(a, reglages.getString("sauvegarde_nom", null).orEmpty()) }
     }
 
     /** À chaque retour dans l'application : autorisations, cartes mémoire, dernière action. */
@@ -160,7 +175,7 @@ class Modele(app: Application) : AndroidViewModel(app) {
 
     fun retour() {
         if (pile.size > 1) pile.removeAt(pile.lastIndex)
-        if (pile.size == 1) { doublons = null; aJeter = emptySet(); controles = null; bilan = null; eparpilles = null; gros = null; ratees = null; musique = null; morceauxCoches = emptySet() }
+        if (pile.size == 1) { doublons = null; aJeter = emptySet(); controles = null; bilan = null; eparpilles = null; planSauvegarde = null; coffre = null; dossiers = null; dossiersCoches = emptySet(); gros = null; ratees = null; musique = null; morceauxCoches = emptySet() }
     }
 
     fun accueil() { while (pile.size > 1) retour() }
@@ -293,6 +308,93 @@ class Modele(app: Application) : AndroidViewModel(app) {
             message = Message(if (n == 0) "Rien n’a changé" else if (n < plan.size) "Rassemblement incomplet" else "Tout est rassemblé", nombre(n, "fichier réuni", "fichiers réunis") + " dans « ${nomDossier(dest)} »." +
                 if (n > 0) " MediaSort travaille maintenant sur ce dossier : vous pouvez y chercher les doublons, puis ranger vos photos par date." else "",
                 e, n > 0, if (n > 0) "Chercher les doublons" else "") { aller(Ecran.Doublons) }
+        }
+    }
+
+    // ------------------------------------------------ sauvegarde
+
+    /** Les autres mémoires où l'on peut écrire directement. */
+    fun cartes() = Lieux.volumeDe(racine).let { ici -> volumes.map { it.first }.filter { it != ici && it.canWrite() } }
+
+    private fun destiner(d: Destination) {
+        destination = d
+        planSauvegarde = null
+        reglages.edit().putString("sauvegarde", d.adresse).putString("sauvegarde_nom", d.nom).apply()
+    }
+
+    fun choisirCarte(d: File) = destiner(Destination(d.path, nomDossier(d)))
+
+    fun choisirCle(u: Uri) {
+        val (volume, chemin) = CoffreDocuments.place(u) ?: (null to "")
+        val source = Lieux.volumeDe(racine)
+        if (if (volume == "primary") source == volumes[0].first else volume != null && source.name == volume) {
+            message = Message("C’est la même mémoire", "Une sauvegarde doit être ailleurs que les originaux : si le téléphone est perdu, elle serait perdue avec lui. Choisissez une clé USB ou une carte SD.")
+            return
+        }
+        // une carte que l'on sait lire directement : plus rapide que par le sélecteur
+        val carte = volumes.find { volume != null && it.first.name == volume && it.first.canWrite() }?.first?.let { File(it, chemin) }
+        if (carte != null) return choisirCarte(if (carte.name == SAUVEGARDE) carte.parentFile!! else carte)
+        try {
+            ctx.contentResolver.takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        } catch (_: SecurityException) { }      // il faudra seulement la choisir de nouveau la prochaine fois
+        val racineCle = ctx.getSystemService(StorageManager::class.java).storageVolumes.find { it.uuid == volume }?.getDescription(ctx) ?: "Clé USB"
+        destiner(Destination(u.toString(), listOf(racineCle, chemin.replace("/", " / ")).filter { it.isNotEmpty() }.joinToString(" / ")))
+    }
+
+    fun preparerLaSauvegarde() {
+        val d = destination ?: return
+        val r = racine
+        planSauvegarde = null
+        val v = Lieux.volumeDe(r)
+        if (!d.adresse.startsWith("content:") && Lieux.volumeDe(File(d.adresse)) == v) {
+            message = Message("C’est la même mémoire", "Une sauvegarde doit être ailleurs que les originaux. Choisissez une clé USB ou une autre carte.")
+            return
+        }
+        val nom = if (v == volumes[0].first) "Téléphone ${Build.MODEL}" else "Carte ${v.name}"
+        lancer("Préparation de la sauvegarde", { p, s ->
+            val c = if (d.adresse.startsWith("content:")) CoffreDocuments(ctx, Uri.parse(d.adresse)) else CoffreFichiers(File(d.adresse))
+            if (!c.disponible()) throw IOException("« ${d.nom} » est introuvable. Branchez la clé ou la carte, attendez quelques secondes et réessayez. Si cela ne suffit pas, choisissez-la de nouveau.")
+            try { Triple(c, preparerSauvegarde(r, c, nom, p, s), c.libre()) } catch (_: Arret) { null }
+        }) { x -> if (x != null) { coffre = x.first; placeLibre = x.third; planSauvegarde = x.second } }
+    }
+
+    fun faireLaSauvegarde() {
+        val plan = planSauvegarde ?: return
+        val c = coffre ?: return
+        lancer("Sauvegarde", { p, s -> sauvegarder(plan, c, p, s) }) { r ->
+            planSauvegarde = null
+            val fait = nombre(r.copies, "fichier copié et contrôlé", "fichiers copiés et contrôlés") + "." +
+                if (r.bouges > 0) " " + nombre(r.bouges, "copie remise à la bonne place", "copies remises à la bonne place") + "." else ""
+            message = if (r.interrompu) Message("Sauvegarde arrêtée avant la fin", "$fait Relancez-la pour copier le reste.", r.erreurs)
+            else if (r.erreurs.isEmpty()) Message("Sauvegarde terminée", "$fait Votre sauvegarde est à jour.")
+            else Message("Sauvegarde incomplète", fait, r.erreurs)
+        }
+    }
+
+    // ------------------------------------------------ dossiers vides ou en double
+
+    fun chercherLesDossiers() {
+        val r = racine
+        lancer("Recherche des dossiers", { p, s -> try { chercherDossiers(r, p, s) } catch (_: Arret) { null } }) {
+            if (it == null) { retour(); message = Message("Recherche arrêtée", "Rien n’a été modifié.") }
+            else { dossiersCoches = it.vides.toSet(); dossiers = it }
+        }
+    }
+
+    fun retirerLesDossiers() {
+        val d = dossiers ?: return
+        val l = dossiersCoches
+        val touches = d.doubles.flatMap { it.chemins }.filter { it in l }
+        lancer("Retrait des dossiers", { p, s ->
+            val f = touches.flatMap { x -> x.walk().filter { it.isFile }.toList() }
+            retirerDossiers(d, l, p, s) to f
+        }) { (r, f) ->
+            signaler(f)
+            fichiers = null
+            dossiers = null
+            version++
+            retour()
+            message = Message(if (r.first.isEmpty()) "Rien n’a changé" else "C’est fait", nombre(r.first.size, "dossier retiré", "dossiers retirés") + ".", r.second, r.first.isNotEmpty())
         }
     }
 
