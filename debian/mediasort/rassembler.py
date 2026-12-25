@@ -2,6 +2,7 @@
 import os
 import shutil
 import time
+import unicodedata
 from collections import namedtuple
 from dataclasses import dataclass, field
 
@@ -178,6 +179,11 @@ def est_petite(f):
     return f.genre == IMAGES and f.taille < PETITE
 
 
+def cle(nom):
+    """Forme sous laquelle certains disques confondent deux noms : majuscules, et « é » en un ou deux signes."""
+    return unicodedata.normalize('NFC', nom).lower()
+
+
 def _raccourcir(debut, fin):
     """Un nom de fichier ne peut pas dépasser 255 octets, numéro compris."""
     while debut and len(os.fsencode(debut + fin)) > 255:
@@ -192,7 +198,7 @@ def planifier(fichiers, dest, garder_dossiers=False):
     def noms(d):
         if d not in pris:
             try:
-                pris[d] = {x.lower() for x in os.listdir(d)}
+                pris[d] = {cle(x) for x in os.listdir(d)}
             except OSError:
                 pris[d] = set()
         return pris[d]
@@ -233,10 +239,10 @@ def planifier(fichiers, dest, garder_dossiers=False):
         while True:                 # une photo et son RAW gardent le même numéro
             n = '' if k == 1 else f' ({k})'
             nouveaux = [_raccourcir(t, n + e) for _, t, e in suite]
-            if not any(x.lower() in occupes for x in nouveaux):
+            if not any(cle(x) in occupes for x in nouveaux):
                 break
             k += 1
-        occupes.update(x.lower() for x in nouveaux)
+        occupes.update(cle(x) for x in nouveaux)
         plan += [(p, os.path.join(cible, x)) for (p, _, _), x in zip(suite, nouveaux)]
     return plan
 
@@ -272,22 +278,24 @@ def appliquer(plan, racines, vider=False, progression=None, stop=None):
                     rangement._creer(os.path.dirname(b), j)
                     if os.path.lexists(b):
                         raise FileExistsError(17, 'ce nom vient d’être pris à l’arrivée')
-                    prets.append((a, b))
+                    prets.append((a, b, os.stat(a).st_mtime_ns))
                 except OSError as e:
                     erreurs.append(f'{a} : {e.strerror}')
             try:
-                j.noter_lot([{'de': a, 'vers': b} for a, b in prets])
+                j.noter_lot([{'de': a, 'vers': b, 'mtime': t} for a, b, t in prets])
             except OSError as e:        # sans journal, pas d'annulation : on s'arrête avant de déplacer
                 erreurs.append(f'Arrêt, l’historique ne peut plus être écrit : {e.strerror}')
                 break
-            for k, (a, b) in enumerate(prets):
+            for k, (a, b, _) in enumerate(prets):
                 if stop and stop():
+                    j.echec(*(x[:2] for x in prets[k:]))
                     break
                 try:
                     core.deplacer(a, b)
                     sources.add(os.path.dirname(a))
                     ok += 1
                 except OSError as e:
+                    j.echec((a, b))
                     erreurs.append(f'{a} : {e.strerror}')
                 if progression and time.monotonic() - vu > .1:
                     vu = time.monotonic()

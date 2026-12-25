@@ -69,6 +69,26 @@ def plein():
     try:
         desordre(random.Random(1),S,150); av=etat(S); fs=A.chercher([S],M+'/'+A.NOM).fichiers; ok('place insuffisante annoncee',A.manque_de_place(fs,M+'/'+A.NOM)>0 and A.manque_de_place(fs,H+'/t')==0)
         k,e=rassembler([S],M+'/'+A.NOM); ap=etat(S,M); ok('disque plein : erreurs dites, rien de perdu, aucune copie tronquee',e and k and contenus(ap)==contenus(av),(k,len(e),contenus(av)-contenus(ap),contenus(ap)-contenus(av))); x=core.annuler(core.dernier_journal()); ok('disque plein : retour exact',not x[1] and comme_avant(av,S) is True and not os.listdir(M),(x,comme_avant(av,S),os.listdir(M)))
+        # historique impossible à commencer : l'action précédente reste annulable
+        k,e=rassembler([S],H+'/Z/'+A.NOM); prec=core.dernier_journal(); vrai=os.fsync; open(H+'/s/neuf.txt','w').write('n')
+        def panne(fd): raise OSError(28,'plein')
+        os.fsync=panne
+        try: rassembler([S],H+'/Y/'+A.NOM); z=0
+        except OSError: z=1
+        os.fsync=vrai; ok('historique non commence : la vraie derniere action reste',z and core.dernier_journal()==prec and os.path.exists(H+'/s/neuf.txt'),z); os.remove(H+'/s/neuf.txt'); x=core.annuler(prec); ok('et s annule',comme_avant(av,S) is True,x); shutil.rmtree(H+'/Z',True); shutil.rmtree(H+'/Y',True)
+        # ligne coupee en deux par un disque plein, puis place retrouvee
+        j=core.Journal('t'); j.noter(op='mkdir',dossier='a'); f0=j.f
+        class Petit:
+            n=0
+            def write(s,b):
+                s.n+=1
+                if s.n>1: raise OSError(28,'plein')
+                return f0.write(b[:7])
+            def __getattr__(s,k): return getattr(f0,k)
+        j.f=Petit()
+        try: j.noter(op='mkdir',dossier='perdu')
+        except OSError: pass
+        j.f=f0; j.noter(op='mkdir',dossier='b'); j.__exit__(); ok('ligne coupee effacee',[o.get('dossier') for o in core.lire_journal(j.chemin)]==[None,'a','b'] and len(open(j.chemin).readlines())==3); os.remove(j.chemin)
         # historique sur un disque plein
         J=W+'/hist'; monter(J,'size=16k'); core.DOSSIER_JOURNAUX=J+'/j'; k,e=rassembler([S],H+'/Bureau/'+A.NOM); ap=etat(H); ok('historique plein : arret, rien de perdu',e and contenus(ap)==contenus(av) and 'historique' in ' '.join(e),(k,e[-1:])); j=core.dernier_journal(); x=core.annuler(j); ok('historique plein : retour exact',comme_avant(av,S) is True,(k,x,comme_avant(av,S))); subprocess.run(['umount','-l',J])
     finally: subprocess.run(['umount','-l',M])
@@ -91,7 +111,13 @@ def droits():
 def changements():
     S=H+'/s'; D=H+'/B/'+A.NOM; f=lambda p,t='x':(os.makedirs(os.path.dirname(S+'/'+p),exist_ok=True),open(S+'/'+p,'w').write(p+t)); [f(x) for x in ('part.pdf','part.pdf.part','a.jpg','b.jpg','c.jpg','d.jpg','e.jpg')]
     p=subprocess.Popen([sys.executable,'-c',f"f=open({S+'/ecrit.mp4'!r},'w');f.write('z');f.flush();print(1,flush=True);import time;time.sleep(60)"],stdout=subprocess.PIPE); p.stdout.readline(); r=A.chercher([S],D); p.kill(); e={os.path.basename(a):b for a,b in r.ecartes}; ok('fichiers en cours laisses',e=={'part.pdf':A.EN_COURS,'ecrit.mp4':A.EN_COURS},e)
-    pl=A.planifier(r.fichiers,D); os.remove(S+'/a.jpg'); f('b.jpg','nouveau'); os.remove(S+'/c.jpg'); os.makedirs(S+'/c.jpg'); os.makedirs(D+'/Images'); open(D+'/Images/d.jpg','w').write('deja'); k,e=A.appliquer(pl,[S]); ok('change apres l apercu',open(D+'/Images/b.jpg').read()=='b.jpgnouveau' and open(D+'/Images/d.jpg').read()=='deja' and open(S+'/d.jpg').read()=='d.jpgx',(k,e)); open(D+'/Images/b.jpg','a').write('+retouche'); f('e.jpg','homonyme'); x=core.annuler(core.dernier_journal()); ok('annuler garde les retouches et n ecrase pas',open(S+'/b.jpg').read()=='b.jpgnouveau+retouche' and open(S+'/e.jpg').read()=='e.jpghomonyme' and open(D+'/Images/e.jpg').read()=='e.jpgx' and len(x[1])==2,x)
+    pl=A.planifier(r.fichiers,D); os.remove(S+'/a.jpg'); f('b.jpg','nouveau'); os.remove(S+'/c.jpg'); os.makedirs(S+'/c.jpg'); os.makedirs(D+'/Images'); open(D+'/Images/d.jpg','w').write('deja'); k,e=A.appliquer(pl,[S]); ok('change apres l apercu',open(D+'/Images/b.jpg').read()=='b.jpgnouveau' and open(D+'/Images/d.jpg').read()=='deja' and open(S+'/d.jpg').read()=='d.jpgx',(k,e)); open(D+'/Images/b.jpg','a').write('+retouche'); f('e.jpg','homonyme'); x=core.annuler(core.dernier_journal()); ok('annuler garde les retouches et n ecrase pas',open(S+'/b.jpg').read()=='b.jpgnouveau+retouche' and open(S+'/e.jpg').read()=='e.jpghomonyme' and open(D+'/Images/e.jpg').read()=='e.jpgx' and len(x[1])==1,x)
+    # deplacement refuse au dernier moment, original efface ensuite : l'annulation ne doit pas prendre le fichier d'un autre
+    os.makedirs(H+'/r'); [open(f'{H}/r/{n}','w').write('mien') for n in ('m.jpg','n.jpg')]; vd=core.deplacer
+    def pris(a,b): open(b,'w').write('autrui'); vd(a,b)
+    core.deplacer=pris; k,e=rassembler([H+'/r'],H+'/R'); core.deplacer=vd; [os.remove(f'{H}/r/{n}') for n in ('m.jpg','n.jpg')]; x=core.annuler(core.dernier_journal()); ok('le fichier d un autre n est pas pris',k==0 and len(e)==2 and open(H+'/R/Images/m.jpg').read()=='autrui' and not os.listdir(H+'/r') and not x[1],(k,e,x))
+    ok('accents en un ou deux signes',[os.path.basename(b) for _,b in A.planifier([A.Trouve('/q/1/\u00e9.jpg','Images',1,'/q'),A.Trouve('/q/2/e\u0301.jpg','Images',1,'/q')],'/z')]==['\u00e9.jpg','e\u0301 (2).jpg'])
+    p=H+'/fat.jpg'; open(p,'w').write('q'); t=1700000001*10**9+5; os.utime(p,ns=(t,t)); j=core.Journal('t'); j.noter(de=p,vers=H+'/fat2.jpg',mtime=t); core.deplacer(p,H+'/fat2.jpg'); os.utime(H+'/fat2.jpg',ns=(t,1700000000*10**9)); j.__exit__(); core.annuler(j.chemin); ok('date arrondie par une carte FAT remise',os.stat(p).st_mtime_ns==t)
     M=W+'/usb'; monter(M); open(M+'/v.mp4','w').write('debut'); vrai=core.copier_sur
     def pendant(a,b): vrai(a,b); open(a,'a').write('suite')
     core.copier_sur=pendant; k,e=rassembler([M],D+'2'); core.copier_sur=vrai; ok('modifie pendant la copie : original garde seul',k==0 and open(M+'/v.mp4').read()=='debutsuite' and not any(n for _,_,n in os.walk(D+'2')),(k,e))
