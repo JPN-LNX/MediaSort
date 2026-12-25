@@ -34,7 +34,8 @@ SECTIONS = [
         ('musique_ranger', 'Ranger par artiste et album', 'Classe les morceaux dans des dossiers'),
     ]),
 ]
-EN_HAUT = [('parcourir', 'Voir tous les fichiers', 'Liste détaillée, avec toutes les options')]
+EN_HAUT = [('menage', 'Grand ménage', 'Pas à pas : sauver, trier, ranger'),
+           ('parcourir', 'Voir tous les fichiers', 'Liste détaillée, avec toutes les options')]
 COLONNES = 4
 
 
@@ -102,6 +103,10 @@ def icone(cle, couleur, cote=34):
         trait((13, 27), (13, 37), (35, 37), (35, 27))
         trait((24, 11), (24, 29))
         trait((17.5, 22.5), (24, 29), (30.5, 22.5))
+    elif cle == 'menage':
+        trait((34, 11), (24, 24))
+        trait((17, 22), (28, 30), (22, 38), (10, 31), (17, 22))
+        trait((17, 34.5), (20, 30))
     elif cle == 'tri':
         q.drawRoundedRect(QRectF(17, 12, 14, 24), 2, 2)
         trait((12, 19), (8, 24), (12, 29))

@@ -20,7 +20,7 @@ def modal(f,g):
             if d.isVisible(): d.reject()
     QTimer.singleShot(50,h); f(); ok('fenetre ouverte',att(lambda:vu and not app.activeModalWidget()))
 B=w.accueil.boutons; clic=lambda b:QTest.mouseClick(b,Qt.LeftButton)
-ok('ordre accueil',list(B)==['parcourir','doublons','rassembler','copie','sauvegarde','abimes','place','dossiers','documents','dates','renommer','ranger','carte','lieu','tri','ratees','musique','musique_noms','musique_ranger'])
+ok('ordre accueil',list(B)==['menage','parcourir','doublons','rassembler','copie','sauvegarde','abimes','place','dossiers','documents','dates','renommer','ranger','carte','lieu','tri','ratees','musique','musique_noms','musique_ranger'])
 ok('accueil sans lecture',w.pages.currentIndex()==0 and not w.fil and not w.modele.l); shot(w,'a_accueil')
 ok('annuler gris',not w.b_annuler.isEnabled()); ok('sous-dossiers par defaut',w.sous.isChecked()); ok('Suppr inactif a l accueil',not any(a.isEnabled() for a in w.liste_seule))
 clic(B['dates']); ok('occupe',not B['ranger'].isEnabled()); ok('mode dates',att(lambda:w.mode=='dates' and not w.fil)); ok('douteuses',w.filtre.rowCount()==7,w.filtre.rowCount())

@@ -17,7 +17,7 @@ from . import controle, musique
 
 API, POCHETTES = 'https://musicbrainz.org/ws/2', 'https://coverartarchive.org'
 # MusicBrainz demande un moyen de joindre l'auteur du logiciel
-AGENT = 'MediaSort/2.9 ( https://github.com/JPN-LNX/MediaSort )'
+AGENT = 'MediaSort/3.0 ( https://github.com/JPN-LNX/MediaSort )'
 ECART = 1.05                    # MusicBrainz demande une requête par seconde au plus
 _DIVERS = '89ad4ac3-39f7-470e-963a-56509c546377'
 ATTENTES = (1.5, 3, 4.5, 6, 9)  # le site refuse souvent plusieurs fois de suite quand il est chargé
