@@ -15,7 +15,7 @@ from PyQt5.QtWidgets import (QAbstractItemView, QAction, QApplication, QCheckBox
 from . import core, doublons, outils, propositions
 from .accueil import Accueil
 
-VERSION = '2.9'
+VERSION = '3.0'
 COLS = ['', 'Nom actuel', 'Prise de vue', 'Date du nom', 'Modification', 'Création', 'Problème de date', 'Nouveau nom',
         'Date retenue', 'Dossier', 'Lieu', 'Correction proposée']
 C_COCHE, C_NOM, C_PRISE, C_DNOM, C_MODIF, C_CREA, C_ANO, C_NOUV, C_RET, C_DOS, C_LIEU, C_PROP = range(12)
@@ -577,7 +577,7 @@ class Fenetre(QMainWindow):
             self.action(m, 'Supprimer définitivement la sélection…', lambda: self.retirer(True), 'Shift+Del')]
         m.addSeparator()
         for titre, c, touche in (
-                ('Faire le bilan du dossier…', 'bilan', 'Ctrl+B'),
+                ('Grand ménage…', 'menage', None), ('Faire le bilan du dossier…', 'bilan', 'Ctrl+B'),
                 ('Trouver les doublons…', 'doublons', 'Ctrl+D'),
                 ('Tout rassembler…', 'rassembler', None), ('Ranger par date…', 'ranger', 'Ctrl+R'),
                 ('Voir sur une carte…', 'carte', 'Ctrl+M'), ('Faire la sauvegarde…', 'copie', 'Ctrl+S'),
@@ -663,7 +663,7 @@ class Fenetre(QMainWindow):
         if tache == 'bilan':
             return self.avec_liste(self.faire_bilan)
         direct = {'doublons': self.chercher_doublons, 'sauvegarde': self.sauvegarde, 'copie': self.copie,
-                  'dossiers': self.dossiers, 'documents': self.documents, 'tri': self.tri, 'abimes': self.abimes,
+                  'menage': self.grand_menage, 'dossiers': self.dossiers, 'documents': self.documents, 'tri': self.tri, 'abimes': self.abimes,
                   'place': self.place, 'rassembler': self.rassembler, 'ratees': self.ratees, 'musique': self.musique,
                   'musique_noms': lambda: self.musique(False), 'musique_ranger': lambda: self.musique(True)}
         if tache in direct:
@@ -1122,10 +1122,14 @@ class Fenetre(QMainWindow):
             from .menage import Place
             self.outil(Place(self.racine, self.sous.isChecked(), Apercu, confirmer, self))
 
-    def copie(self):
-        if self.racine:
-            from .fcopie import FaireSauvegarde
-            FaireSauvegarde(self.racine, confirmer, self).exec_()
+    def copie(self, dossier=''):
+        """Vrai si la sauvegarde de ce dossier est complète."""
+        if not (dossier or self.racine):
+            return False
+        from .fcopie import FaireSauvegarde
+        d = FaireSauvegarde(dossier or self.racine, confirmer, self)
+        d.exec_()
+        return d.complete and d.source.text() == (dossier or self.racine)
 
     def dossiers(self):
         if self.racine:
@@ -1145,9 +1149,49 @@ class Fenetre(QMainWindow):
             if d.resume:
                 self.bilan(d.resume, d.erreurs)
 
-    def rassembler(self):
+    def grand_menage(self, suivi=None):
+        """Montre les étapes, ouvre celle qui est choisie, puis revient aux étapes."""
+        from .assistant import Assistant, Suivi
+        suivi = suivi or Suivi(self.racine or os.path.expanduser('~'))
+        self.aller('accueil')
+        while True:
+            d = Assistant(suivi, self.racine, confirmer, self)
+            d.exec_()
+            suivi.garder()
+            if not d.choix:
+                return
+            if d.choix == 'copie':
+                if self.copie(suivi.dossier):
+                    suivi.noter('copie')
+                continue
+            if d.choix == 'rassembler':
+                arrivee = self.rassembler(suivi.dossier)
+                if arrivee:
+                    suivi.etat['cible'] = arrivee
+                    suivi.noter('rassembler')
+                continue
+            self.choisir(suivi.cible())
+            if not self.sous.isChecked():
+                self.regler_sous(True)
+            if d.choix in ('dates', 'ranger'):          # il faut d'abord lire les dates : la suite viendra après
+                return self.avec_liste(lambda c=d.choix: self.etape_photos(c, suivi))
+            {'doublons': self.chercher_doublons, 'ratees': self.ratees}[d.choix]()
+            suivi.noter(d.choix)
+
+    def etape_photos(self, cle, suivi):
+        if self.modele.l:
+            {'dates': self.corrections, 'ranger': self.ranger}[cle]()
+        else:
+            self.bilan('Aucune photo ni vidéo dans ce dossier.', [])
+        suivi.noter(cle)
+        self.grand_menage(suivi)
+
+    def rassembler(self, racine=''):
+        """Renvoie le dossier d'arrivée, ou '' si rien n'a été rassemblé."""
         from .frassembler import Rassembler
-        d = Rassembler(confirmer, self)
+        from .rassembler import NOM
+        ailleurs = racine and os.path.realpath(racine) != os.path.realpath(os.path.expanduser('~'))
+        d = Rassembler(confirmer, self, [racine], os.path.join(racine, NOM)) if ailleurs else Rassembler(confirmer, self)
         self.outil(d)
         if d.resume:
             t = d.resume
@@ -1156,6 +1200,7 @@ class Fenetre(QMainWindow):
                 t += ('\n\nC’est maintenant le dossier à traiter : vous pouvez y chercher les doublons, corriger les '
                       'dates ou ranger par date.')
             self.bilan(t, d.erreurs)
+        return d.arrivee
 
     def ratees(self):
         if self.racine:

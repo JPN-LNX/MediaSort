@@ -33,7 +33,7 @@ for i in range(4000): open(f'{G}/{i}.txt','w').write('x')
 t=time.time(); r=A.chercher([H],D); pl=A.planifier(r.fichiers,D); t1=time.time()-t; t=time.time(); k,_=A.appliquer(pl,[H]); t2=time.time()-t; core.annuler(core.dernier_journal()); print('4000 fichiers',round(t1,2),round(t2,2)); ok('rapide',k>4000 and t1<5 and t2<8); shutil.rmtree(G); ok('annule 4',et()==av)
 # fenetre
 ui.confirmer=lambda *a:True; msgs=[]; ui.Fenetre.bilan=lambda s,t,e:msgs.append((t,e)); w=ui.Fenetre(H+'/Images'); w.resize(1200,730); w.show(); QTest.qWait(200)
-BT=w.accueil.boutons; ok('nombre de boutons',len(BT)==19 and list(BT)[1:3]==['doublons','rassembler'] and w.accueil.verticalScrollBar().maximum()==0,list(BT)); shot(w,'t_accueil')
+BT=w.accueil.boutons; ok('nombre de boutons',len(BT)==20 and list(BT)[2:4]==['doublons','rassembler'] and w.accueil.verticalScrollBar().maximum()==0,list(BT)); shot(w,'t_accueil')
 def g():
     d=app.activeModalWidget()
     if not isinstance(d,FA.Rassembler): return QTimer.singleShot(50,g)
