@@ -598,26 +598,52 @@ class Journal:
         os.makedirs(DOSSIER_JOURNAUX, exist_ok=True)
         self.nom = dt.datetime.now().strftime('%Y-%m-%d_%H-%M-%S-%f')
         self.chemin = os.path.join(DOSSIER_JOURNAUX, self.nom + '.jsonl')
-        self.f = open(self.chemin, 'x', encoding='utf-8')
+        self.f = open(self.chemin, 'xb', buffering=0)
         self.vide = True
-        self._ligne({'op': 'titre', 'texte': titre})
+        try:
+            self._ecrire([{'op': 'titre', 'texte': titre}])
+        except OSError:                 # disque plein : un historique vide cacherait la vraie dernière action
+            self.f.close()
+            os.remove(self.chemin)
+            raise
 
-    def _ligne(self, d):
-        self.f.write(json.dumps(d) + '\n')
-        self.f.flush()
-        os.fsync(self.f.fileno())
+    def _ecrire(self, ops):
+        """Tout ou rien : une ligne à moitié écrite rendrait la suivante illisible."""
+        b, debut = ''.join(json.dumps(d) + '\n' for d in ops).encode('ascii'), self.f.tell()
+        try:
+            fait = 0
+            while fait < len(b):
+                fait += self.f.write(b[fait:])
+            os.fsync(self.f.fileno())
+        except OSError:
+            self.f.truncate(debut)
+            self.f.seek(debut)
+            raise
 
     def noter(self, **d):
-        self.vide = False
-        self._ligne(d)
+        self.noter_lot([d])
 
     def noter_lot(self, ops):
         """Plusieurs opérations d'un coup, avec une seule écriture sur le disque."""
         if ops:
+            self._ecrire(ops)
             self.vide = False
-            self.f.write(''.join(json.dumps(d) + '\n' for d in ops))
-            self.f.flush()
-            os.fsync(self.f.fileno())
+
+    def echec(self, *deplacements):
+        """Ces déplacements déjà notés n'ont pas eu lieu : l'annulation ne doit pas y toucher."""
+        try:
+            self.noter_lot([{'op': 'echec', 'de': a, 'vers': b} for a, b in deplacements])
+        except OSError:
+            pass
+
+    def bouger(self, a, b):
+        """Note puis déplace, sans rien écraser."""
+        self.noter(de=a, vers=b)
+        try:
+            deplacer(a, b)
+        except OSError:
+            self.echec((a, b))
+            raise
 
     def __enter__(self):
         return self
@@ -662,7 +688,11 @@ def copier_sur(src, dst):
             raise OSError(errno.EIO, 'la copie ne correspond pas à l’original')
         _sur_disque(tmp)
         renommer_sans_ecraser(tmp, dst)
-        _sur_disque(os.path.dirname(dst))
+        try:
+            _sur_disque(os.path.dirname(dst))
+        except OSError:
+            os.remove(dst)
+            raise
     finally:
         if os.path.lexists(tmp):
             os.remove(tmp)
@@ -712,15 +742,12 @@ def appliquer(fichiers, journal=None):
         return 0, [], None
     ok, erreurs = 0, []
     with ouvrir_journal(f'Renommage de {len(lot)} fichier(s)', journal) as j:
-        def bouger(a, b):
-            j.noter(de=a, vers=b)
-            renommer_sans_ecraser(a, b)
         for f in lot:
             a, b = f.chemin, os.path.join(f.dossier, f.nouveau)
             try:
                 if not nom_valide(f.nouveau):
                     raise ValueError('nom non valide')
-                bouger(a, b)
+                j.bouger(a, b)
             except (OSError, ValueError) as e:
                 erreurs.append(f'{f.nom} : {getattr(e, "strerror", None) or e}')
                 continue
@@ -728,7 +755,7 @@ def appliquer(fichiers, journal=None):
             ok += 1
             if os.path.isfile(a + '.xmp'):      # fichier d'accompagnement (Darktable, digiKam…)
                 try:
-                    bouger(a + '.xmp', b + '.xmp')
+                    j.bouger(a + '.xmp', b + '.xmp')
                 except OSError as e:
                     erreurs.append(f'{os.path.basename(a)}.xmp : {e.strerror}')
     return ok, erreurs, j.chemin
@@ -778,6 +805,9 @@ def _annuler_deplacement(op):
         raise OSError(0, "l'ancien nom est déjà pris")
     os.makedirs(os.path.dirname(op['de']), exist_ok=True)
     deplacer(op['vers'], op['de'])
+    st, voulu = os.stat(op['de']), op.get('mtime')
+    if voulu and 0 < abs(st.st_mtime_ns - voulu) <= 2 * 10**9:      # une carte FAT arrondit à deux secondes
+        os.utime(op['de'], ns=(st.st_atime_ns, voulu))
     return True
 
 
@@ -804,8 +834,15 @@ def annuler(journal):
     """Défait un journal, en commençant par la fin. Renvoie (nombre de fichiers rétablis, erreurs)."""
     ops, faits, erreurs = lire_journal(journal), set(), []
     apres = {o['fichier']: o['empreinte'] for o in ops if o.get('op') == 'date_ok'}
+    echecs = set()
     for op in reversed(ops):
         genre = op.get('op', 'nom')
+        if genre == 'echec':
+            echecs.add((op['de'], op['vers']))
+            continue
+        if genre == 'nom' and (op['de'], op['vers']) in echecs:
+            echecs.discard((op['de'], op['vers']))
+            continue
         cible = op.get('vers') or op.get('fichier') or op.get('dossier') or ''
         try:
             if genre == 'nom':

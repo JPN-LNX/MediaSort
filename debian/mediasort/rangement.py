@@ -98,21 +98,18 @@ def appliquer(plan, racine, vider=False, progression=None, stop=None):
     """Renvoie (nombre de fichiers déplacés, erreurs)."""
     lot, ok, erreurs, sources = [e for e in plan if e.etat == 'deplacer'], 0, [], set()
     with core.Journal(f'Rangement de {len(lot)} fichier(s)') as j:
-        def bouger(a, b):
-            j.noter(de=a, vers=b)
-            core.deplacer(a, b)
         for i, (f, cible, _) in enumerate(lot):
             if stop and stop():
                 break
             a = f.chemin
             try:
                 _creer(os.path.dirname(cible), j)
-                bouger(a, cible)
+                j.bouger(a, cible)
                 sources.add(f.dossier)
                 f.chemin = cible
                 ok += 1
                 if os.path.isfile(a + '.xmp'):
-                    bouger(a + '.xmp', cible + '.xmp')
+                    j.bouger(a + '.xmp', cible + '.xmp')
             except OSError as e:
                 erreurs.append(f'{os.path.basename(a)} : {e.strerror}')
             if progression and (i % 10 == 0 or i + 1 == len(lot)):

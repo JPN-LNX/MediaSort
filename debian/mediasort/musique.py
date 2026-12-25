@@ -573,16 +573,14 @@ def appliquer(morceaux, plan=None, garder=True, vider='', progression=None, stop
             a, b = m.chemin, plan[m.chemin]
             try:
                 rangement._creer(os.path.dirname(b), j)
-                j.noter(de=a, vers=b)
-                core.deplacer(a, b)
+                j.bouger(a, b)
                 m.chemin = b
                 k += 1
                 if os.path.dirname(a) != os.path.dirname(b):
                     sources.add(os.path.dirname(a))
                 paroles, cible = os.path.splitext(a)[0] + '.lrc', os.path.splitext(b)[0] + '.lrc'
                 if os.path.isfile(paroles):     # paroles synchronisées : même nom que le morceau
-                    j.noter(de=paroles, vers=cible)
-                    core.deplacer(paroles, cible)
+                    j.bouger(paroles, cible)
             except OSError as e:
                 erreurs.append(f'{os.path.basename(a)} : {e.strerror}')
             if progression:
