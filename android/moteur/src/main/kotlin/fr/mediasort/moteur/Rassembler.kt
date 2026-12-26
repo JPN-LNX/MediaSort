@@ -82,19 +82,25 @@ private fun numeroter(nom: String, k: Int): String {
 }
 
 /** Rien n'est remplacé ni laissé de côté : à nom égal, « photo (2).jpg ». */
-fun planifierRassemblement(origines: List<Origine>, dest: File, genres: Set<String>, sansPetites: Boolean, garderDossiers: Boolean): List<Etape> {
+fun planifierSansEcraser(l: List<Pair<Fichier, File>>): List<Etape> {
     val pris = HashMap<File, HashSet<String>>()
+    return l.map { (f, d) ->
+        val p = pris.getOrPut(d) { d.list().orEmpty().mapTo(HashSet(), ::simplifie) }
+        var n = f.nom
+        var k = 1
+        while (!p.add(simplifie(n))) n = numeroter(f.nom, ++k)
+        Etape(f, File(d, n), Etat.DEPLACER)
+    }
+}
+
+fun planifierRassemblement(origines: List<Origine>, dest: File, genres: Set<String>, sansPetites: Boolean, garderDossiers: Boolean): List<Etape> {
     val dossiers = HashMap<String, File>()
-    return origines.flatMap { o ->
+    return planifierSansEcraser(origines.flatMap { o ->
         choisis(o, genres, sansPetites).map { f ->
             var d = File(dest, GENRES_RASSEMBLES.getValue(typeDe(f.chemin)))
             if (garderDossiers && !Lieux.protege(o.dossier))
                 d = File(d, f.dossier.relativeTo(o.dossier.parentFile!!).path).let { dossiers.getOrPut(it.path.lowercase()) { it } }
-            val p = pris.getOrPut(d) { d.list().orEmpty().mapTo(HashSet(), ::simplifie) }
-            var n = f.nom
-            var k = 1
-            while (!p.add(simplifie(n))) n = numeroter(f.nom, ++k)
-            Etape(f, File(d, n), Etat.DEPLACER)
+            f to d
         }
-    }
+    })
 }

@@ -210,7 +210,7 @@ object DecodeurAndroid : Decodeur {
 }
 
 @Composable
-fun Vignette(f: File, modifier: Modifier = Modifier, cote: Int = 160, entiere: Boolean = false, variante: Long = 0) {
+fun Vignette(f: File, modifier: Modifier = Modifier, cote: Int = 160, entiere: Boolean = false, variante: Long = 0, fini: (Boolean) -> Unit = {}) {
     val e = extension(f.name)
     val image by produceState<Bitmap?>(cache.get("$cote $variante ${f.path}"), f.path, variante) {
         val cle = "$cote $variante ${f.path}"
@@ -219,6 +219,7 @@ fun Vignette(f: File, modifier: Modifier = Modifier, cote: Int = 160, entiere: B
                 try { if (e in MUSIQUES) pochetteDe(f)?.let { imageDe(it.donnees, cote) } else decoder(f, cote) } catch (_: OutOfMemoryError) { null }
             }
         }?.also { cache.put(cle, it) }
+        fini(value != null)
     }
     Box(modifier.background(if (entiere) Color.Transparent else Couleurs.voile), contentAlignment = Alignment.Center) {
         val i = image

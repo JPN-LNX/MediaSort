@@ -34,6 +34,9 @@ sealed interface Ecran {
     data object Rassembler : Ecran
     data object Sauver : Ecran
     data object Dossiers : Ecran
+    data object TriRapide : Ecran
+    data object Documents : Ecran
+    data object Menage : Ecran
     data object Doublons : Ecran
     data object Carte : Ecran
     data object Sauvegarde : Ecran
@@ -127,6 +130,12 @@ class Modele(app: Application) : AndroidViewModel(app) {
         private set
     var dossiers by mutableStateOf<Dossiers?>(null)
     var dossiersCoches by mutableStateOf<Set<File>>(emptySet())
+    var tri by mutableStateOf<ATrier?>(null)
+    var triFaits by mutableStateOf<List<File>>(emptyList())
+        private set
+    private val carnet by lazy { CarnetTri() }
+    var documents by mutableStateOf<List<DocumentLu>?>(null)
+    var documentsCoches by mutableStateOf<Set<DocumentLu>>(emptySet())
     var gros by mutableStateOf<List<Gros>?>(null)
     var ratees by mutableStateOf<List<Ratee>?>(null)
     var musique by mutableStateOf<List<Morceau>?>(null)
@@ -135,6 +144,7 @@ class Modele(app: Application) : AndroidViewModel(app) {
     init {
         Internet.version = ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName.orEmpty()
         Geo.ouvrir = { ctx.assets.open(it) }
+        preparerPdf(ctx)
         reprendre()
         reglages.getString("dossier", null)?.let { File(it) }?.takeIf { it.isDirectory }?.let { racine = it }
         reglages.getString("sauvegarde", null)?.let { a -> destination = Destination(a, reglages.getString("sauvegarde_nom", null).orEmpty()) }
@@ -175,10 +185,12 @@ class Modele(app: Application) : AndroidViewModel(app) {
 
     fun retour() {
         if (pile.size > 1) pile.removeAt(pile.lastIndex)
-        if (pile.size == 1) { doublons = null; aJeter = emptySet(); controles = null; bilan = null; eparpilles = null; planSauvegarde = null; coffre = null; dossiers = null; dossiersCoches = emptySet(); gros = null; ratees = null; musique = null; morceauxCoches = emptySet() }
+        // chaque étape du grand ménage repart de zéro, comme depuis l'accueil
+        if (pile.size == 1 || pile.last() == Ecran.Menage) { tri = null; triFaits = emptyList(); documents = null; documentsCoches = emptySet(); doublons = null; aJeter = emptySet(); controles = null; bilan = null; eparpilles = null; planSauvegarde = null; coffre = null; dossiers = null; dossiersCoches = emptySet(); gros = null; ratees = null; musique = null; morceauxCoches = emptySet() }
     }
 
-    fun accueil() { while (pile.size > 1) retour() }
+    /** L'accueil, ou le grand ménage s'il est en cours. */
+    fun accueil() { while (pile.size > 1 && pile.last() != Ecran.Menage) retour() }
 
     fun choisirRacine(d: File) {
         racine = d
@@ -194,6 +206,35 @@ class Modele(app: Application) : AndroidViewModel(app) {
         if (r == "DCIM") return "Appareil photo"
         val carte = volumes.drop(1).find { it.first == v }?.let { it.second + " / " }.orEmpty()
         return carte + r.replace("/", " / ")
+    }
+
+    // ------------------------------------------------ grand ménage
+
+    private var suivi: SuiviMenage? = null
+    val menage get() = suivi ?: SuiviMenage(racine).also { suivi = it }
+    var menageVersion by mutableIntStateOf(0)
+        private set
+    /** L'étape dont l'outil vient d'être ouvert. */
+    var etapeVue by mutableStateOf<EtapeMenage?>(null)
+        private set
+
+    fun ouvrirMenage() { suivi = null; etapeVue = null; aller(Ecran.Menage) }
+    fun choisirMenage(d: File) { menage.choisir(d); etapeVue = null; menageVersion++ }
+    fun faireEtape(e: EtapeMenage, ou: Ecran) {
+        val d = if (e == EtapeMenage.COPIE || e == EtapeMenage.RASSEMBLER) menage.dossier else menage.cible()
+        if (racine != d) choisirRacine(d)
+        etapeVue = e
+        aller(ou)
+    }
+    fun noterEtape(e: EtapeMenage) { menage.noter(e); etapeVue = null; menageVersion++ }
+    fun passerEtape(e: EtapeMenage) { menage.passer(e); etapeVue = null; menageVersion++ }
+    fun recommencerMenage() { menage.recommencer(); etapeVue = null; menageVersion++ }
+
+    /** Un outil a fini son travail : s'il a été ouvert depuis le grand ménage, l'étape est faite. */
+    private fun etapeFaite(e: EtapeMenage, cible: File? = null) {
+        if (Ecran.Menage !in pile || etapeVue != e) return
+        menage.noter(e, if (e == EtapeMenage.COPIE) "" else dernierJournal()?.name.orEmpty(), cible)
+        menageVersion++
     }
 
     // ------------------------------------------------ travail en arrière-plan
@@ -265,6 +306,7 @@ class Modele(app: Application) : AndroidViewModel(app) {
             if (r.renommes > 0) "Date corrigée dans le nom de ${fichiers(r.renommes)}." else null
         ).joinToString("\n")
         val n = r.internes + r.redates + r.renommes
+        if (n > 0) etapeFaite(EtapeMenage.DATES)
         message = Message(if (n > 0) "C’est fait" else "Rien n’a changé", t, r.erreurs, n > 0)
     }
 
@@ -285,6 +327,7 @@ class Modele(app: Application) : AndroidViewModel(app) {
             signaler(avant + plan.map { it.fichier.chemin })
             suivre(avant, plan.map { it.fichier })
             reevaluer(plan.map { it.fichier })
+            if (n > 0) etapeFaite(EtapeMenage.RANGER)
             message = Message(if (n > 0) "C’est rangé" else "Rien n’a changé", nombre(n, "fichier rangé", "fichiers rangés") + ".", e, n > 0)
         }
     }
@@ -302,12 +345,14 @@ class Modele(app: Application) : AndroidViewModel(app) {
         val r = racine
         lancer("Rassemblement", { p, s -> ranger(plan, r, vider, p, s, "Rassemblement") }) { (n, e) ->
             signaler(avant + plan.map { it.fichier.chemin })
+            val enMenage = Ecran.Menage in pile
+            if (n > 0 && n == plan.size) etapeFaite(EtapeMenage.RASSEMBLER, dest)
             accueil()
             // la suite se fait sur le nouveau dossier
             if (n > 0) { racineAvant = r; choisirRacine(dest) }
             message = Message(if (n == 0) "Rien n’a changé" else if (n < plan.size) "Rassemblement incomplet" else "Tout est rassemblé", nombre(n, "fichier réuni", "fichiers réunis") + " dans « ${nomDossier(dest)} »." +
-                if (n > 0) " MediaSort travaille maintenant sur ce dossier : vous pouvez y chercher les doublons, puis ranger vos photos par date." else "",
-                e, n > 0, if (n > 0) "Chercher les doublons" else "") { aller(Ecran.Doublons) }
+                if (n > 0 && !enMenage) " MediaSort travaille maintenant sur ce dossier : vous pouvez y chercher les doublons, puis ranger vos photos par date." else "",
+                e, n > 0, if (n > 0 && !enMenage) "Chercher les doublons" else "") { aller(Ecran.Doublons) }
         }
     }
 
@@ -355,7 +400,12 @@ class Modele(app: Application) : AndroidViewModel(app) {
             val c = if (d.adresse.startsWith("content:")) CoffreDocuments(ctx, Uri.parse(d.adresse)) else CoffreFichiers(File(d.adresse))
             if (!c.disponible()) throw IOException("« ${d.nom} » est introuvable. Branchez la clé ou la carte, attendez quelques secondes et réessayez. Si cela ne suffit pas, choisissez-la de nouveau.")
             try { Triple(c, preparerSauvegarde(r, c, nom, p, s), c.libre()) } catch (_: Arret) { null }
-        }) { x -> if (x != null) { coffre = x.first; placeLibre = x.third; planSauvegarde = x.second } }
+        }) { x -> if (x != null) { coffre = x.first; placeLibre = x.third; planSauvegarde = x.second; if (x.second.copies.isEmpty()) sauvegardeFaite(x.second) } }
+    }
+
+    /** Une sauvegarde d'un autre dossier, ou à laquelle il manque des fichiers, ne compte pas pour le grand ménage. */
+    private fun sauvegardeFaite(p: PlanSauvegarde) {
+        if (p.illisibles.isEmpty() && (menage.dossier.path + "/").startsWith(racine.path + "/")) etapeFaite(EtapeMenage.COPIE)
     }
 
     fun faireLaSauvegarde() {
@@ -363,6 +413,7 @@ class Modele(app: Application) : AndroidViewModel(app) {
         val c = coffre ?: return
         lancer("Sauvegarde", { p, s -> sauvegarder(plan, c, p, s) }) { r ->
             planSauvegarde = null
+            if (!r.interrompu && r.erreurs.isEmpty()) sauvegardeFaite(plan)
             val fait = nombre(r.copies, "fichier copié et contrôlé", "fichiers copiés et contrôlés") + "." +
                 if (r.bouges > 0) " " + nombre(r.bouges, "copie remise à la bonne place", "copies remises à la bonne place") + "." else ""
             message = if (r.interrompu) Message("Sauvegarde arrêtée avant la fin", "$fait Relancez-la pour copier le reste.", r.erreurs)
@@ -395,6 +446,78 @@ class Modele(app: Application) : AndroidViewModel(app) {
             version++
             retour()
             message = Message(if (r.first.isEmpty()) "Rien n’a changé" else "C’est fait", nombre(r.first.size, "dossier retiré", "dossiers retirés") + ".", r.second, r.first.isNotEmpty())
+        }
+    }
+
+    // ------------------------------------------------ documents
+
+    private var documentsDe: Pair<File, File>? = null
+
+    fun chercherDocuments(dest: File) {
+        val r = racine
+        // retour du choix d'un dossier sans rien changer : les classements faits à la main restent
+        if (documents != null && documentsDe == r to dest) return
+        documentsDe = r to dest
+        documents = null
+        documentsCoches = emptySet()
+        chercher("Lecture des documents", { p, s -> chercherDocuments(r, dest, p, s) }) { l -> documentsCoches = l.filterTo(HashSet()) { it.classement.sure }; documents = l }
+    }
+
+    fun reclasser(d: DocumentLu, categorie: String) {
+        val n = DocumentLu(d.fichier, Classement(categorie, true, listOf("votre choix")))
+        documents = documents?.map { if (it == d) n else it }
+        documentsCoches = documentsCoches - d + n
+    }
+
+    fun rangerDocuments(dest: File, vider: Boolean) {
+        val l = documentsCoches.sortedBy { it.fichier.chemin.path }
+        val avant = l.map { it.fichier.chemin }
+        val r = racine
+        lancer("Rangement des documents", { p, s -> ranger(planifierDocuments(l.map { it.fichier to it.classement.categorie }, dest), r, vider, p, s, "Rangement des documents") }) { (n, e) ->
+            signaler(avant + l.map { it.fichier.chemin })
+            fichiers = null
+            version++
+            accueil()
+            message = Message(if (n > 0) "C’est rangé" else "Rien n’a changé", nombre(n, "document rangé", "documents rangés") + " dans « ${nomDossier(dest)} ».", e, n > 0)
+        }
+    }
+
+    // ------------------------------------------------ tri rapide
+
+    fun chercherTri() {
+        val r = racine
+        triFaits = emptyList()
+        chercher("Recherche des photos", { p, s -> chercherATrier(r, carnet, p, s) }) { tri = it }
+    }
+
+    fun trier(f: File, garder: Boolean) {
+        val t = tri ?: return
+        if (t.restantes.firstOrNull() != f) return      // deux gestes trop rapprochés
+        carnet.noter(f, garder)
+        triFaits = triFaits + f
+        tri = ATrier(t.restantes.drop(1), if (garder) t.aJeter else t.aJeter + f, t.gardees + if (garder) 1 else 0)
+    }
+
+    fun revenirTri() {
+        val t = tri ?: return
+        val f = triFaits.lastOrNull() ?: return
+        val garde = carnet.choixDe(f) == true
+        carnet.noter(f, null)
+        triFaits = triFaits.dropLast(1)
+        tri = ATrier(listOf(f) + t.restantes, t.aJeter - f, t.gardees - if (garde) 1 else 0)
+    }
+
+    fun revoirTri() { carnet.toutOublier(); tri = null; chercherTri() }
+
+    fun jeterTri() {
+        val t = tri ?: return
+        // une photo changée depuis le choix n'est plus celle que l'on a écartée
+        val l = t.aJeter.filter { carnet.choixDe(it) == false }
+        jeter(l) {
+            val partis = t.aJeter.filterTo(HashSet()) { !it.exists() }
+            carnet.oublier(partis)
+            triFaits = triFaits - partis
+            tri = ATrier(t.restantes, t.aJeter.filter { it !in partis }, t.gardees)
         }
     }
 
@@ -511,12 +634,14 @@ class Modele(app: Application) : AndroidViewModel(app) {
             val x = ok.toSet()
             doublons = g.onEach { it.chemins = it.chemins - x }.filter { it.chemins.size > 1 }
             aJeter = l - x
+            if (ok.isNotEmpty()) etapeFaite(EtapeMenage.DOUBLONS)
             finCorbeille(ok, e)
         }
     }
 
     fun jeter(l: List<File>, suite: () -> Unit = {}) =
         lancer("Mise à la corbeille", { p, s -> Corbeille.jeterTous(l, p, s) }) { (ok, e) ->
+            if (ok.isNotEmpty()) etapeFaite(EtapeMenage.RATEES)
             finCorbeille(ok, e)
             if (ok.isNotEmpty()) suite()
         }
@@ -537,8 +662,10 @@ class Modele(app: Application) : AndroidViewModel(app) {
         ) { aller(Ecran.Corbeille) }
     }
 
-    fun annulerDerniere() = lancer("Annulation", { p, _ -> dernierJournal()?.let { annuler(it, p) } }) { r ->
-        if (r == null) return@lancer
+    fun annulerDerniere() = lancer("Annulation", { p, _ -> dernierJournal()?.let { it.name to annuler(it, p) } }) { x ->
+        val (journal, r) = x ?: return@lancer
+        menage.annuler(journal)
+        menageVersion++
         signaler(r.touches)
         fichiers = null
         doublons = null
