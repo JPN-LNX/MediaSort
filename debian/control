@@ -1,11 +1,11 @@
 Package: mediasort
-Version: 3.0
+Version: 3.1
 Architecture: all
 Maintainer: MediaSort <mediasort@localhost>
 Installed-Size: 2928
 Section: graphics
 Priority: optional
-Depends: python3 (>= 3.9), python3-pyqt5, python3-pil, python3-mutagen, libimage-exiftool-perl, ffmpeg, poppler-utils, libjpeg-turbo-progs, libraw-bin, coreutils
+Depends: python3 (>= 3.9), python3-pyqt5, python3-pil, python3-mutagen, libimage-exiftool-perl, ffmpeg, poppler-utils, tesseract-ocr, tesseract-ocr-fra, libjpeg-turbo-progs, libraw-bin, coreutils
 Recommends: qt5-image-formats-plugins, ca-certificates
 Conflicts: chronotri
 Replaces: chronotri
@@ -14,7 +14,7 @@ Description: Trie, date, range et vérifie les photos, vidéos et autres fichier
  lieu dans les photos, range par année et par mois, trouve les doublons de tous
  types, rassemble au même endroit les fichiers éparpillés, trouve les fichiers
  lourds, les photos ratées et les fichiers abîmés, fait et vérifie une
- sauvegarde, classe les documents et affiche les photos sur une carte. Remplit les tags de la musique et leurs
+ sauvegarde, classe les documents, même scannés, et affiche les photos sur une carte. Remplit les tags de la musique et leurs
  pochettes, les nettoie, les contrôle, puis renomme et range les morceaux.
  Fonctionne sans Internet, sauf la recherche de tags dans MusicBrainz, faite
  seulement à la demande. L'assistant « Grand ménage » guide pas à pas.

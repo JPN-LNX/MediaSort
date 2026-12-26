@@ -59,10 +59,12 @@ X=T+'/X'; [ec(f'{X}/{i%7}/{i}',random.randbytes(200000)) for i in range(120)]; a
 code=f"import sys;sys.path.insert(0,{os.environ['MS']!r});from mediasort import copie as C;C.LOT_FICHIERS=10;C.sauvegarder(C.analyser({X!r},{K2!r}))"
 bons=True; coupes=0
 for i in range(8):
-    e=subprocess.Popen([sys.executable,'-B','-c',code]); time.sleep(.12+.03*i); vivant=e.poll() is None; e.kill(); e.wait(); coupes+=vivant
+    e=subprocess.Popen([sys.executable,'-B','-c',code]); fin=time.time()+20
+    while e.poll() is None and time.time()<fin and sum(len(n) for _,_,n in os.walk(K2))<12*i+3: time.sleep(.001)
+    vivant=e.poll() is None; e.kill(); e.wait(); coupes+=vivant
     q=C.cible(X,K2); z={k:v for k,v in (bk(q) if os.path.isdir(q) else {}).items() if C.PROVISOIRE not in k}; bons=bons and all(aX[k]==v for k,v in z.items()) and et(X)==aX
     if i%2: shutil.rmtree(K2+'/'+C.DOSSIER,True)
-p=C.analyser(X,K2); r=C.sauvegarder(p); ok('coupures',bons and coupes>=4 and r[3] and bk(p.cible)==aX and p.cible.endswith('/X'),(bons,coupes,r,p.cible))
+p=C.analyser(X,K2); r=C.sauvegarder(p); ok('coupures',bons and coupes==8 and r[3] and bk(p.cible)==aX and p.cible.endswith('/X'),(bons,coupes,r,p.cible))
 # vrai disque plein, vrai disque débranché
 if os.geteuid()==0:
     M=T+'/m'; os.makedirs(M)

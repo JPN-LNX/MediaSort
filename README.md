@@ -10,7 +10,7 @@ MediaSort trie, date, range et vérifie les photos, les vidéos et les autres fi
 - **Voir les photos sur une carte**
 - **Faire la sauvegarde** sur une clé, un disque ou une carte SD, avec contrôle de chaque copie
 - Trouver les **dossiers vides ou en double**
-- **Ranger les documents** : factures, banque, santé, impôts…, d'après leur nom et leur texte, sans Internet
+- **Ranger les documents** : factures, banque, santé, impôts…, d'après leur nom et leur texte, même scannés, sans Internet
 - **Tri rapide** : les photos défilent une par une, à droite on garde, à gauche on jette
 - **Vérifier une sauvegarde** et repérer les **fichiers abîmés**
 - **Faire de la place**, **trier les photos ratées** et **ajouter un lieu** aux photos
@@ -34,7 +34,7 @@ MediaSort trie, date, range et vérifie les photos, les vidéos et les autres fi
 
 ## Installer
 
-- **Debian :** télécharger [mediasort_3.0_all.deb](telechargements/debian/mediasort_3.0_all.deb), puis `sudo apt install ./mediasort_3.0_all.deb`
+- **Debian :** télécharger [mediasort_3.1_all.deb](telechargements/debian/mediasort_3.1_all.deb), puis `sudo apt install ./mediasort_3.1_all.deb`
 - **Android 8 ou plus :** télécharger [MediaSort-1.14.apk](telechargements/android/MediaSort-1.14.apk) sur le téléphone et l'ouvrir
 
 Les anciennes versions sont dans [telechargements/](telechargements/).

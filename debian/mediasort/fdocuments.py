@@ -7,7 +7,7 @@ from PyQt5.QtWidgets import (QCheckBox, QDialog, QFileDialog, QHBoxLayout, QLabe
                              QPushButton, QSplitter, QTreeWidget, QTreeWidgetItem, QVBoxLayout)
 
 from . import documents as moteur
-from . import rassembler
+from . import lecture, rassembler
 from .fcopie import lisible
 from .outils import ORANGE, VERT, arbre, boutons, executer, ouvrir, texte_simple
 
@@ -43,6 +43,10 @@ class Documents(QDialog):
         s.addWidget(self.arbre)
         s.addWidget(self.apercu)
         s.setSizes([830, 230])
+        self.photos = QCheckBox('Lire aussi les photos de papiers (long : MediaSort examine toutes les images)')
+        manque = lecture.disponible()
+        self.photos.setEnabled(not manque)
+        self.photos.toggled.connect(self.chercher)
         self.vider = QCheckBox('Retirer les dossiers devenus vides')
         self.info = texte_simple('')
         self.b_cat = QPushButton('Mettre la sélection dans')
@@ -53,9 +57,12 @@ class Documents(QDialog):
         self.b_cat.setMenu(m)
         l = QVBoxLayout(self)
         l.addWidget(texte_simple('Les documents sont classés d’après leur nom et leur texte, sans Internet. Vérifiez ceux '
-                                 'qui ne sont pas cochés : MediaSort n’en est pas sûr. Un document scanné n’a pas de texte, '
-                                 'seul son nom compte.'))
+                                 'qui ne sont pas cochés : MediaSort n’en est pas sûr. Le texte des documents scannés est '
+                                 'lu aussi, ce qui prend une à trois secondes par document.'))
         l.addLayout(h1)
+        l.addWidget(self.photos)
+        if manque:
+            l.addWidget(texte_simple('Les documents scannés ne seront pas lus. ' + manque))
         l.addWidget(s, 1)
         l.addWidget(self.info)
         l.addWidget(self.vider)
@@ -81,9 +88,9 @@ class Documents(QDialog):
         if t:
             QMessageBox.warning(self, 'Dossier refusé', t)
             return False
-        d = self.dest.text()
+        d, photos = self.dest.text(), self.photos.isChecked()
         r, e = executer(self, 'Lecture des documents',
-                        lambda p, s: (*moteur.chercher(self.racine, d, self.recursif, p, s), s()))
+                        lambda p, s: (*moteur.chercher(self.racine, d, self.recursif, p, s, photos), s()))
         if e:
             QMessageBox.critical(self, 'La recherche a échoué', e)
             return False
@@ -113,7 +120,7 @@ class Documents(QDialog):
                 p = c.fichier.chemin
                 doute = c.certitude == moteur.DOUTE
                 d = os.path.relpath(os.path.dirname(p), self.racine)
-                x = QTreeWidgetItem([lisible(os.path.basename(p)), ('à vérifier : ' if doute else '') + ', '.join(c.mots),
+                x = QTreeWidgetItem([lisible(os.path.basename(p)), ('à vérifier : ' if doute else '') + ', '.join(c.mots) + (' (lu)' if c.lu else ''),
                                      '' if d == '.' else lisible(d)])
                 x.setData(0, Qt.UserRole, lisible(p))
                 x.setData(0, Qt.UserRole + 1, i)
