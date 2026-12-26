@@ -9,7 +9,7 @@ import zipfile
 from collections import namedtuple
 from concurrent.futures import ThreadPoolExecutor
 
-from . import core, rassembler
+from . import core, lecture, rassembler, ratees
 
 NOM = 'Documents classés'
 # Mots sans accent ni majuscule. Poids : 6 = suffit à lui seul, 3 = fort, 1 = simple indice.
@@ -126,7 +126,10 @@ ZIPS = {'.docx': r'word/document\.xml', '.xlsx': r'xl/sharedStrings\.xml', '.ppt
         '.odt': r'content\.xml', '.ods': r'content\.xml', '.odp': r'content\.xml'}
 TEXTES = {'.txt', '.md', '.csv', '.eml'}
 
-Classe = namedtuple('Classe', 'fichier categorie certitude mots')      # categorie vide : non reconnu
+LETTRES_MIN = 40        # en dessous, un PDF est considéré comme scanné
+
+# categorie vide : non reconnu ; lu : le texte vient d'un scan ou d'une photo
+Classe = namedtuple('Classe', 'fichier categorie certitude mots lu', defaults=(False,))
 
 
 def normaliser(t):
@@ -185,7 +188,7 @@ def _sans_balises(b):
 
 
 def texte_de(p):
-    """Début du texte d'un document, ou '' (document scanné, format inconnu, fichier abîmé)."""
+    """Début du texte d'un document, ou '' (document scanné, voir lecture.py ; format inconnu ; fichier abîmé)."""
     e = os.path.splitext(p)[1].lower()
     try:
         if e == '.pdf':
@@ -222,17 +225,43 @@ def _utf8(b):
         return e.start >= len(b) - 8
 
 
-def chercher(racine, dest, recursif=True, progression=None, stop=None):
-    """([Classe], éléments laissés de côté). Ne déplace rien."""
+def est_scanne(p, texte):
+    return p.lower().endswith('.pdf') and sum(x.isalpha() for x in texte) < LETTRES_MIN
+
+
+def chercher(racine, dest, recursif=True, progression=None, stop=None, photos=False):
+    """([Classe], éléments laissés de côté). Ne déplace rien.
+
+    photos : lire aussi les images qui ressemblent à un papier. Elles sont proposées, jamais cochées d'office."""
     r = rassembler.chercher([racine], dest, progression, stop)
     haut = os.path.realpath(racine)
-    l = [f for f in r.fichiers if f.genre == rassembler.DOCUMENTS and os.path.dirname(f.chemin) not in r.doutes
-         and (recursif or os.path.dirname(f.chemin) == haut)]
+    lire = not lecture.disponible()
+    genres = {rassembler.DOCUMENTS, rassembler.IMAGES} if photos and lire else {rassembler.DOCUMENTS}
+    l = [f for f in r.fichiers if f.genre in genres and os.path.dirname(f.chemin) not in r.doutes
+         and (recursif or os.path.dirname(f.chemin) == haut)
+         and (f.genre == rassembler.DOCUMENTS or os.path.splitext(f.chemin)[1].lower() in ratees.LISIBLES
+              and not rassembler.est_petite(f) and not ratees.est_capture(f.chemin))]
+    memoire = lecture.Memoire(repr(CATEGORIES))
 
     def un(f):
         if stop and stop():
             return None
-        return Classe(f, *classer(os.path.basename(f.chemin), texte_de(f.chemin)))
+        p, image = f.chemin, f.genre == rassembler.IMAGES
+        t = '' if image else texte_de(p)
+        if not image and not (lire and est_scanne(p, t)):
+            return Classe(f, *classer(os.path.basename(p), t))
+        c = memoire.lire(p)
+        if not c:
+            if not image or lecture.ressemble_a_un_papier(p):
+                t = lecture.lire(p, stop) or t
+            if stop and stop():                 # lecture coupée : ne pas retenir un résultat incomplet
+                return None
+            # le nom d'une photo ne suffit pas : « facture.jpg » sans texte lisible reste avec les photos
+            c = ('', '', []) if image and not t else classer(os.path.basename(p), t)
+            memoire.noter(p, c)
+        if image:
+            return Classe(f, c[0], DOUTE, c[2], True) if c[0] else None
+        return Classe(f, *c, True)
     res = []
     with ThreadPoolExecutor(min(4, os.cpu_count() or 1)) as ex:
         for i, c in enumerate(ex.map(un, l)):
@@ -240,6 +269,7 @@ def chercher(racine, dest, recursif=True, progression=None, stop=None):
                 res.append(c)
             if progression and i % 5 == 0:
                 progression('Lecture des documents', i, len(l))
+    memoire.garder()
     return res, r.ecartes
 
 
