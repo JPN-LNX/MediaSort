@@ -19,8 +19,10 @@ android {
         applicationId = "fr.mediasort.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 15
-        versionName = "1.14"
+        versionCode = 16
+        versionName = "1.15"
+        // les téléphones ; -PtelephoneVirtuel ajoute celui des essais
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") + if (project.hasProperty("telephoneVirtuel")) listOf("x86_64") else emptyList() }
     }
     signingConfigs {
         if (cle.isNotEmpty()) create("release") {
@@ -41,9 +43,12 @@ android {
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true }
-    androidResources { localeFilters += "fr" }
+    androidResources { localeFilters += "fr"; noCompress += "traineddata" }
     // tables de chiffrement post-quantique amenées par PdfBox, inutiles pour lire un PDF
-    packaging { resources { excludes += "org/bouncycastle/pqc/**" } }
+    packaging {
+        resources { excludes += "org/bouncycastle/pqc/**" }
+        jniLibs { useLegacyPackaging = true }       // bibliothèques compressées : téléchargement deux fois plus léger
+    }
     lint { abortOnError = false; checkReleaseBuilds = false }
 }
 
@@ -59,4 +64,5 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.12.1")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.10.0")
     implementation("com.tom-roush:pdfbox-android:2.0.27.0")        // texte des PDF
+    implementation("cz.adaptech.tesseract4android:tesseract4android:4.9.0")   // texte des scans
 }

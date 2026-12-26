@@ -88,7 +88,7 @@ fun preparerPochette(c: android.content.Context, u: android.net.Uri): Pochette? 
 }
 
 /** Photo réduite, remise dans le bon sens. */
-private fun decoder(f: File, cote: Int): Bitmap? {
+internal fun decoder(f: File, cote: Int): Bitmap? {
     if (extension(f.name) in VIDEOS) return imageDeFilm(f)?.let { reduire(it, cote) }
     val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeFile(f.path, o)
@@ -150,15 +150,17 @@ fun signer(f: File): Signature? = try {
 
 /** Photo réduite en gris, pour juger si elle est floue ou trop sombre. */
 fun grisDe(f: File): Gris? = try {
-    decoder(f, COTE_ANALYSE)?.let { b ->
-        val e = minOf(1f, COTE_ANALYSE.toFloat() / maxOf(b.width, b.height))
-        val x = Bitmap.createScaledBitmap(b, maxOf(1, (b.width * e).roundToInt()), maxOf(1, (b.height * e).roundToInt()), true)
-        val px = IntArray(x.width * x.height)
-        x.getPixels(px, 0, x.width, 0, 0, x.width, x.height)
-        Gris(IntArray(px.size) { i -> px[i].let { ((it shr 16 and 255) * 11 + (it shr 8 and 255) * 16 + (it and 255) * 5) / 32 } }, x.width, x.height)
-    }
+    decoder(f, COTE_ANALYSE)?.let { griser(it, COTE_ANALYSE) }
 } catch (_: OutOfMemoryError) {
     null
+}
+
+internal fun griser(b: Bitmap, cote: Int): Gris {
+    val e = minOf(1f, cote.toFloat() / maxOf(b.width, b.height))
+    val x = Bitmap.createScaledBitmap(b, maxOf(1, (b.width * e).roundToInt()), maxOf(1, (b.height * e).roundToInt()), true)
+    val px = IntArray(x.width * x.height)
+    x.getPixels(px, 0, x.width, 0, 0, x.width, x.height)
+    return Gris(IntArray(px.size) { i -> px[i].let { ((it shr 16 and 255) * 11 + (it shr 8 and 255) * 16 + (it and 255) * 5) / 32 } }, x.width, x.height)
 }
 
 object DecodeurAndroid : Decodeur {

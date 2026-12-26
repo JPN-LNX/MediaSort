@@ -13,3 +13,5 @@ Tester : `LC_ALL=C.UTF-8 gradle :moteur:test`, avec exiftool, ffmpeg, python3-pi
 `PertesTest` tue l'application, remplit et retire des mémoires pendant « Tout rassembler » (en root pour les montages, sinon ces cas sont passés). `SauverTest` fait de même pour la sauvegarde, avec en plus une clé qui écrit mal.
 
 À chaque nouvelle version, augmenter `versionCode` et `versionName` dans `app/build.gradle.kts`.
+
+`ScansTest` lit de vraies images : il demande `tesseract-ocr` et `tesseract-ocr-fra`, sinon il est passé. Pour essayer sur un téléphone virtuel x86_64, ajouter `-PtelephoneVirtuel` à la commande de fabrication.

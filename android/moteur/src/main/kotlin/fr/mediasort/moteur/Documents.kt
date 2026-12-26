@@ -151,7 +151,7 @@ fun classer(nom: String, texte: String = ""): Classement {
         Note(c, vus)
     }.sortedByDescending { it.total }
     val a = notes[0]
-    if (a.total < SEUIL_DOUTE) return Classement("", false, emptyList())
+    if (a.total < SEUIL_DOUTE) return AUCUN
     return Classement(a.categorie, (a.vus.values.max() >= MOT_SUR || a.total >= SEUIL_SUR) && a.total >= notes[1].total * AVANCE,
         a.vus.entries.sortedWith(compareBy({ -it.value }, { it.key })).take(4).map { it.key })
 }
@@ -208,12 +208,48 @@ fun texteDe(f: File): String = try {
     }
 } catch (_: IOException) { "" } catch (_: IllegalArgumentException) { "" } catch (_: IllegalStateException) { "" }
 
-class DocumentLu(val fichier: Fichier, val classement: Classement)
+enum class Lecture { TEXTE, SCAN, PHOTO }
 
-/** Les documents de [racine], hors applications, projets et dossiers réservés. Ne déplace rien. */
-fun chercherDocuments(racine: File, dest: File, progression: Progression, stop: Stop): List<DocumentLu> {
-    val l = chercherEparpilles(racine, dest, progression, stop).origines.filter { !it.reserve }.flatMap { it.fichiers }.filter { typeDe(it.chemin) == "Documents" }
-    return enParallele(l, "Lecture des documents", progression, stop) { DocumentLu(it, classer(it.nom, texteDe(it.chemin))) }
+class DocumentLu(val fichier: Fichier, val classement: Classement, val lecture: Lecture = Lecture.TEXTE)
+
+/**
+ * Les documents de [racine], hors applications, projets et dossiers réservés. Ne déplace rien.
+ * Avec un [lecteur], les PDF scannés sont lus aussi, et les photos de papiers si [photos] est vrai.
+ */
+fun chercherDocuments(racine: File, dest: File, progression: Progression, stop: Stop, lecteur: LecteurScans? = null, memoire: MemoireScans? = null, photos: Boolean = false): List<DocumentLu> {
+    val l = chercherEparpilles(racine, dest, progression, stop).origines.filter { !it.reserve }.flatMap { it.fichiers }
+        .filter { x -> typeDe(x.chemin).let { it == "Documents" || it == "Photos" && photos && lecteur != null && !estCapture(x.chemin) } }
+    val faits = java.util.concurrent.atomic.AtomicInteger()
+
+    /** Rien si la lecture a été arrêtée. */
+    fun scan(f: File, lire: () -> Classement): Classement? {
+        memoire?.connu(f)?.let { return it }
+        if (memoire?.commencer(f) == false) return Classement("", false, emptyList())
+        val c = lire()
+        if (stop()) { memoire?.abandonner(f); return null }
+        memoire?.noter(f, c)
+        return c
+    }
+
+    fun lire(f: File) = try { lecteur!!.pages(f).map { lireImage(it, stop) }.filter { it.isNotEmpty() }.joinToString(" ") } catch (_: IOException) { "" }
+
+    return enParallele(l, "Lecture des documents", { _, _, _ -> }, stop) { x ->
+        val f = x.chemin
+        val r = if (stop()) null else if (typeDe(f) == "Photos")
+            // jamais sûre : une photo ne quitte pas l'album sans un choix de l'utilisateur
+            scan(f) { if (lecteur!!.ressembleAUnPapier(f)) lire(f).let { if (it.isEmpty()) null else classer(x.nom, it) }?.let { Classement(it.categorie, false, it.mots) } ?: AUCUN else AUCUN }
+                ?.takeIf { it.categorie.isNotEmpty() }?.let { DocumentLu(x, it, Lecture.PHOTO) }
+        else {
+            val t = texteDe(f)
+            if (lecteur != null && extension(f.name) == ".pdf" && t.count { it.isLetter() } < LETTRES_MIN)
+                scan(f) { classer(x.nom, t + " " + lire(f)) }?.let { DocumentLu(x, it, Lecture.SCAN) }
+            else DocumentLu(x, classer(x.nom, t))
+        }
+        progression("Lecture des documents", faits.incrementAndGet(), l.size)
+        r
+    }.filterNotNull()
 }
+
+private val AUCUN = Classement("", false, emptyList())
 
 fun planifierDocuments(choix: List<Pair<Fichier, String>>, dest: File): List<Etape> = planifierSansEcraser(choix.map { (f, c) -> f to File(dest, c) })
