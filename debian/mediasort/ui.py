@@ -15,7 +15,7 @@ from PyQt5.QtWidgets import (QAbstractItemView, QAction, QApplication, QCheckBox
 from . import core, doublons, outils, propositions
 from .accueil import Accueil
 
-VERSION = '3.1'
+VERSION = '3.2'
 COLS = ['', 'Nom actuel', 'Prise de vue', 'Date du nom', 'Modification', 'Création', 'Problème de date', 'Nouveau nom',
         'Date retenue', 'Dossier', 'Lieu', 'Correction proposée']
 C_COCHE, C_NOM, C_PRISE, C_DNOM, C_MODIF, C_CREA, C_ANO, C_NOUV, C_RET, C_DOS, C_LIEU, C_PROP = range(12)
@@ -585,7 +585,7 @@ class Fenetre(QMainWindow):
                 ('Ranger les documents…', 'documents', None), ('Tri rapide…', 'tri', None),
                 ('Fichiers abîmés…', 'abimes', None), ('Faire de la place…', 'place', None),
                 ('Trier les photos ratées…', 'ratees', None), ('Ajouter un lieu…', 'lieu', None),
-                ('Trier la musique…', 'musique', None)):
+                ('Trier la musique…', 'musique', None), ('Compléter les genres…', 'musique_genres', None)):
             self.action(m, titre, lambda c=c: self.lancer(c), touche)
         self.liste_seule.append(self.action(m, 'Corrections de dates proposées…', self.corrections, 'Ctrl+P'))
         self.liste_seule.append(self.action(m, 'Inscrire les dates dans les fichiers…', self.ecrire_dates, 'Ctrl+I'))
@@ -665,7 +665,8 @@ class Fenetre(QMainWindow):
         direct = {'doublons': self.chercher_doublons, 'sauvegarde': self.sauvegarde, 'copie': self.copie,
                   'menage': self.grand_menage, 'dossiers': self.dossiers, 'documents': self.documents, 'tri': self.tri, 'abimes': self.abimes,
                   'place': self.place, 'rassembler': self.rassembler, 'ratees': self.ratees, 'musique': self.musique,
-                  'musique_noms': lambda: self.musique(False), 'musique_ranger': lambda: self.musique(True)}
+                  'musique_genres': lambda: self.musique('genres'), 'musique_noms': lambda: self.musique(False),
+                  'musique_ranger': lambda: self.musique(True)}
         if tache in direct:
             direct[tache]()
         else:
@@ -1208,7 +1209,7 @@ class Fenetre(QMainWindow):
             self.outil(Ratees(self.racine, self.sous.isChecked(), Apercu, confirmer, self))
 
     def musique(self, ranger=None):
-        """Ouvre la liste des morceaux, et directement le renommage (False) ou le rangement (True)."""
+        """Ouvre la liste des morceaux, et directement le renommage (False), le rangement (True) ou les genres."""
         if self.racine:
             from .fmusique import Musique
             self.outil(Musique(self.racine, self.sous.isChecked(), confirmer, self, ranger))

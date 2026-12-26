@@ -8,10 +8,20 @@ from dataclasses import dataclass, field
 from . import musique
 from .nettoyage import _FEAT
 
-ECRITURES, ANNEES, ALBUMS, PISTES, MANQUANTS, POCHETTES = 'ecritures', 'annees', 'albums', 'pistes', 'manquants', 'pochettes'
+ECRITURES, ANNEES, ALBUMS, PISTES, MANQUANTS, GENRE, POCHETTES = (
+    'ecritures', 'annees', 'albums', 'pistes', 'manquants', 'genre', 'pochettes')
 TITRES = {ECRITURES: 'Même nom écrit de plusieurs façons', ANNEES: 'Années différentes dans un même album',
           ALBUMS: 'Artiste de l’album à compléter', PISTES: 'Pistes en double ou absentes',
-          MANQUANTS: 'Tags manquants', POCHETTES: 'Pochettes manquantes'}
+          MANQUANTS: 'Tags manquants', GENRE: 'Genres manquants', POCHETTES: 'Pochettes manquantes'}
+# mêmes genres, dans le même ordre, que la version Android
+GENRES = ['Ambient', 'Blues', 'Chanson française', 'Classique', 'Country', 'Dance', 'Disco', 'Drum & Bass', 'Électro',
+          'Enfants', 'Folk', 'Funk', 'Gospel', 'Hard rock', 'Hip-hop', 'House', 'Jazz', 'Jeu vidéo', 'Livre audio',
+          'Metal', 'Musique de film', 'Musique du monde', 'Musique latine', 'New wave', 'Noël', 'Opéra', 'Podcast',
+          'Pop', 'Punk', 'R&B', 'Raï', 'Rap', 'Reggae', 'Rock', 'Rock alternatif', 'Salsa', 'Soul', 'Techno', 'Trance',
+          'Variété française', 'Zouk']
+# écrits par des logiciels quand le genre n'est pas connu
+_SANS_GENRE = {'inconnu', 'genre inconnu', 'unknown', 'unknown genre', 'other', 'autre', 'genre', 'none', 'undefined',
+               'divers', 'misc', 'non defini'}
 IMAGE_DE = 'image_de'           # clé spéciale : copier la pochette de ce fichier
 
 
@@ -185,6 +195,56 @@ def _manquants(morceaux):
                           'titre' in r or 'piste' in r)
 
 
+def sans_genre(v):
+    return not v or cle(v) in _SANS_GENRE
+
+
+def manque(c, v):
+    return sans_genre(v) if c == 'genre' else not v
+
+
+def deja_utilises(morceaux, c):
+    """Valeurs de ce tag dans cette musique, les plus fréquentes d'abord, chacune sous sa forme la plus courante."""
+    n, formes = Counter(), {}
+    for m in morceaux:
+        v = m.tags.get(c, '')
+        if not manque(c, v):
+            n[cle(v)] += 1
+            formes.setdefault(cle(v), Counter())[v] += 1
+    return [formes[k].most_common(1)[0][0] for k, _ in n.most_common()]
+
+
+def genre_probable(m, album, morceaux, genre=lambda m: m.tags.get('genre', '')):
+    """(genre, sûr ?) d'après l'album, sinon d'après l'artiste ; ('', False) si rien ne l'indique."""
+    n = Counter(genre(x) for x in album if x is not m and not sans_genre(genre(x)))
+    if n:
+        return n.most_common(1)[0][0], len(n) == 1
+    a = cle(principal(m.tags.get('artiste', '')), True)
+    if a:
+        n = Counter(genre(x) for x in morceaux if x is not m and not sans_genre(genre(x))
+                    and cle(principal(x.tags.get('artiste', '')), True) == a)
+    return (n.most_common(1)[0][0], False) if n else ('', False)
+
+
+def _genres(morceaux):
+    """Une ligne par album ; les morceaux sans album ont chacun la leur."""
+    de, groupes = {id(m): k for k, l in albums(morceaux).items() for m in l}, {}
+    tous = albums(morceaux)
+    for m in morceaux:
+        if sans_genre(m.tags.get('genre')):
+            groupes.setdefault(de.get(id(m), m.chemin), []).append(m)
+    par_artiste = {}
+    for m in morceaux:
+        par_artiste.setdefault(cle(principal(m.tags.get('artiste', '')), True), []).append(m)
+    for k, l in groupes.items():
+        album = tous.get(k, [])
+        v, sur = genre_probable(l[0], album, par_artiste[cle(principal(l[0].tags.get('artiste', '')), True)])
+        t = f'Absent de {len(l)} morceau(x) sur {len(album)}' if album else 'Genre absent'
+        yield Constat(GENRE, _titre_album(album) if album else l[0].nom, t + (
+            '' if v else ' : « Compléter un par un » permet de le choisir'), l,
+                      [(v, {m.chemin: {'genre': v} for m in l})] if v else [], sur)
+
+
 def a_pochette(m):
     return m.pochette if m.image is None else bool(m.image)
 
@@ -207,5 +267,6 @@ def controler(morceaux):
         for f in (_annees, _artiste_album, _pistes, _pochettes):
             r += f(l, s)
     r += _manquants(morceaux)
+    r += _genres(morceaux)
     ordre = list(TITRES)
     return sorted(r, key=lambda c: (ordre.index(c.groupe), not c.choix, c.sujet.casefold()))

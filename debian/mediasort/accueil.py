@@ -30,6 +30,7 @@ SECTIONS = [
     ]),
     ('Musique', VIOLET, [
         ('musique', 'Modifier les tags', 'Tags, pochettes, contrôle, Internet'),
+        ('musique_genres', 'Compléter les genres', 'Un morceau à la fois, avec une liste'),
         ('musique_noms', 'Renommer les morceaux', 'Donne un nom clair, d’après les tags'),
         ('musique_ranger', 'Ranger par artiste et album', 'Classe les morceaux dans des dossiers'),
     ]),
@@ -60,6 +61,9 @@ def icone(cle, couleur, cote=34):
     if cle == 'dates':
         q.drawEllipse(QPointF(24, 24), 13, 13)
         trait((24, 16), (24, 24), (30, 28))
+    elif cle == 'musique_genres':
+        trait((12, 13), (24, 13), (36, 25), (25, 36), (12, 23), (12, 13))
+        trait((18.4, 19), (18.6, 19))
     elif cle in ('renommer', 'musique_noms'):
         trait((13, 35), (15, 28), (30, 13), (35, 18), (20, 33), (13, 35))
         trait((26, 36), (36, 36))
