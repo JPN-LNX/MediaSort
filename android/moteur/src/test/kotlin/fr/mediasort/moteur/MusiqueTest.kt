@@ -199,14 +199,14 @@ else:
 
     @Test fun controles() {
         fun a(n: Int, artiste: String, vararg x: Pair<Tag, String>, image: Boolean = true) =
-            faux("al/$n.mp3", Tag.TITRE to "T$n", Tag.ARTISTE to artiste, Tag.ALBUM to "Été", Tag.PISTE to "$n", Tag.ANNEE to "1998", *x, image = image)
+            faux("al/$n.mp3", Tag.TITRE to "T$n", Tag.ARTISTE to artiste, Tag.ALBUM to "Été", Tag.PISTE to "$n", Tag.ANNEE to "1998", Tag.GENRE to "Pop", *x, image = image)
         val propre = (1..4).map { a(it, "Björk") }
         assertEquals(emptyList<Souci>(), controler(propre))
         val l = listOf(a(1, "The Beatles"), a(2, "The Beatles"), a(4, "beatles", Tag.ANNEE to "2009-01-02", image = false), a(5, "Beatles", Tag.ALBUM to "ete"), a(5, "The Beatles", Tag.PISTE to "2/6"),
             faux("seul.mp3"))
         val x = controler(l).groupBy { it.defaut }
         assertEquals(setOf(Defaut.MANQUE, Defaut.ARTISTE, Defaut.ALBUM, Defaut.ANNEE, Defaut.DOUBLE, Defaut.ABSENTE, Defaut.POCHETTE), x.keys)
-        assertEquals(3, x.getValue(Defaut.MANQUE).size)
+        assertEquals(listOf(Tag.TITRE, Tag.ARTISTE, Tag.ALBUM, Tag.GENRE), x.getValue(Defaut.MANQUE).map { it.manquant })
         assertEquals("The Beatles", x.getValue(Defaut.ARTISTE).single().titre)
         assertEquals(mapOf(l[2] to mapOf(Tag.ARTISTE to "The Beatles"), l[3] to mapOf(Tag.ARTISTE to "The Beatles")), x.getValue(Defaut.ARTISTE).single().tags)
         assertEquals(mapOf(l[3] to mapOf(Tag.ALBUM to "Été")), x.getValue(Defaut.ALBUM).single().tags)
@@ -224,8 +224,51 @@ else:
         assertNotEquals(cle("東京"), cle("大阪"))
     }
 
+    @Test fun completerLesGenres() {
+        val pop = faux("al/1.mp3", Tag.ARTISTE to "Björk", Tag.ALBUM to "Été", Tag.GENRE to "Pop")
+        val b = faux("al/2.mp3", Tag.ARTISTE to "Björk", Tag.ALBUM to "ete", Tag.GENRE to " unknown ")
+        val c = faux("al/3.mp3", Tag.ARTISTE to "bjork", Tag.ALBUM to "Été")
+        val d = faux("x/Björk - Joga.mp3", Tag.ARTISTE to "Björk")
+        val e = faux("x/Autre - Truc.mp3", Tag.GENRE to "rock")
+        val l = listOf(pop, b, c, d, e)
+        assertEquals(listOf(false, true, true, true, false), l.map { manque(it, Tag.GENRE) })
+        // « Other » est un vrai titre, pas un vrai genre
+        assertFalse(manque(faux("a.mp3", Tag.TITRE to "Other"), Tag.TITRE))
+        val x = controler(l)
+        assertEquals(listOf(b, c, d), x.single { it.manquant == Tag.GENRE }.morceaux)
+        assertEquals(mapOf(b to mapOf(Tag.GENRE to "Pop"), c to mapOf(Tag.GENRE to "Pop")), x.single { it.defaut == Defaut.GENRE }.tags)
+        assertEquals(listOf("Pop"), suggestions(b, Tag.GENRE, l, emptyMap()))
+        assertEquals(listOf("Pop"), suggestions(d, Tag.GENRE, l, emptyMap()))
+        assertEquals(emptyList<String>(), suggestions(e, Tag.GENRE, l, emptyMap()))
+        // un choix pas encore inscrit sert déjà aux suivants
+        assertEquals(listOf("Jazz", "Pop"), suggestions(c, Tag.GENRE, l, mapOf(b to "Jazz")))
+        assertEquals("Autre", suggestions(e, Tag.ARTISTE, l, emptyMap())[0])
+        assertEquals("Truc", suggestions(e, Tag.TITRE, l, emptyMap()).single())
+        assertEquals("de cet album" to listOf(c), compagnons(b, Tag.GENRE, listOf(b, c, d)))
+        assertEquals("de cet artiste" to listOf(b, c), compagnons(d, Tag.GENRE, listOf(b, c, d)))
+        assertEquals(0, compagnons(b, Tag.TITRE, listOf(b, c, d)).second.size)
+        assertEquals(listOf("Pop", "rock"), genresUtilises(l))
+        assertEquals(listOf("rock", "Variété française", "Mon genre"), listOf("ROCK", " variété Française", "Mon genre ").map { genreConnu(it, genresUtilises(l)) })
+        assertEquals(GENRES_PROPOSES.size, GENRES_PROPOSES.distinctBy { it.lowercase() }.size)
+    }
+
+    @Test fun inscrireLesGenresChoisis() {
+        for (x in listOf("mp3", "flac", "ogg", "m4a")) morceau("g/$x.$x", "-metadata", "title=T", "-metadata", "artist=A", *(if (x == "mp3") arrayOf("-metadata", "genre=Other") else emptyArray()))
+        val avant = etat(r)
+        val l = chercherMusique(r, p, s)
+        assertEquals(4, l.count { manque(it, Tag.GENRE) })
+        val voulus = l.zip(listOf("Électro", "Variété française", "R&B", "Mon genre à moi")).toMap()
+        assertEquals(4 to emptyList<String>(), inscrireTags(proposerChoix(Tag.GENRE, voulus), p, s))
+        for (m in chercherMusique(r, p, s)) {
+            assertEquals(voulus.entries.single { it.key.nom == m.nom }.value, m.t(Tag.GENRE))
+            assertEquals("T A", "${m.t(Tag.TITRE)} ${m.t(Tag.ARTISTE)}")
+        }
+        assertEquals(emptyList<String>(), annuler(dernierJournal()!!).erreurs)
+        assertEquals(avant, etat(r))
+    }
+
     @Test fun corrigerUnePochetteEtUnArtiste() {
-        fun m(n: Int, artiste: String) = morceau("al/$n.mp3", "-metadata", "title=T$n", "-metadata", "artist=$artiste", "-metadata", "album=X", "-metadata", "track=$n", "-id3v2_version", "3")
+        fun m(n: Int, artiste: String) = morceau("al/$n.mp3", "-metadata", "title=T$n", "-metadata", "artist=$artiste", "-metadata", "album=X", "-metadata", "track=$n", "-metadata", "genre=Pop", "-id3v2_version", "3")
         m(1, "Björk"); m(2, "Björk"); m(3, "bjork")
         val une = lireMorceau(File(r, "al/1.mp3")).also { it.pochette = ChoixPochette(image("c.jpg", 80)) }
         inscrireTags(listOf(une), p, s)

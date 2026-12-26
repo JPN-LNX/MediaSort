@@ -87,6 +87,7 @@ private fun Application(m: Modele) {
             Ecran.Lieu -> EcranLieu(m)
             is Ecran.Musique -> EcranMusique(m, e.atelier)
             is Ecran.EditerTags -> EcranEditer(m, e.l)
+            is Ecran.Completer -> EcranCompleter(m, e)
             is Ecran.Album -> EcranAlbum(m, e)
             Ecran.Corbeille -> EcranCorbeille(m)
             Ecran.Aide -> EcranAide(m)
@@ -312,6 +313,7 @@ private fun EcranAide(m: Modele) = Page("Aide", m::retour) {
             "Quelle photo garder ?" to "Quand des photos se ressemblent, « Comparer côte à côte » les montre deux par deux. MediaSort propose la plus grande, puis la plus nette. C’est vous qui choisissez : rien n’est coché d’avance.",
             "Et mes photos WhatsApp ?" to "WhatsApp et les autres applications cherchent leurs fichiers à un endroit précis. MediaSort ne les renomme pas, ne les range pas et ne les coche jamais d’office. Vous pouvez leur donner une date.",
             "Comment sont classés les documents ?" to "« Ranger les documents » lit le nom et le texte des fichiers, sur le téléphone, et cherche des mots comme « facture » ou « ordonnance ». Il ne coche que les cas sûrs. Il lit aussi les PDF scannés et, si vous le demandez, les photos de papiers. Le texte lu n’est ni gardé ni envoyé.",
+            "Comment compléter les genres ?" to "Ouvrez « Contrôler les tags », puis « Compléter un par un ». Écoutez le morceau, touchez un genre de la liste ou écrivez le vôtre, et le suivant arrive. Rien n’est inscrit avant « Enregistrer », et vous pouvez annuler.",
             "Et le tri rapide ?" to "Vos choix sont retenus même si vous quittez l’application. Rien ne part à la corbeille avant que vous touchiez « Terminer » et confirmiez.",
             "Et ma musique ?" to "Un morceau porte des tags : titre, artiste, album, année, numéro et genre. MediaSort peut les remplir d’après le nom du fichier, ou renommer et ranger les fichiers d’après leurs tags. Le son ne change jamais.",
             "Que fait MediaSort sur Internet ?" to "Une seule chose, et seulement si vous le demandez : chercher les tags et la pochette d’une musique dans les bases libres MusicBrainz et Cover Art Archive. Seuls l’artiste et l’album, ou le titre, sont envoyés, avec l’adresse de la page GitHub de MediaSort. Vos fichiers ne quittent jamais le téléphone.",
@@ -332,6 +334,6 @@ private fun EcranAide(m: Modele) = Page("Aide", m::retour) {
         Petit("Tags de musique : MusicBrainz, données CC0. Pochettes : Cover Art Archive.")
         Petit("Villes : GeoNames, licence CC BY 4.0. Contours des pays : Natural Earth, domaine public.")
         Petit("Lecture des PDF : PdfBox-Android. Lecture des scans : Tesseract et Tesseract4Android, avec Leptonica, libjpeg et libpng. Licence Apache 2.0 pour les trois premiers.")
-        Petit("MediaSort pour Android, version 1.15")
+        Petit("MediaSort pour Android, version 1.16")
     }
 }
