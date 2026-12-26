@@ -19,8 +19,8 @@ android {
         applicationId = "fr.mediasort.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 16
-        versionName = "1.15"
+        versionCode = 17
+        versionName = "1.16"
         // les téléphones ; -PtelephoneVirtuel ajoute celui des essais
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") + if (project.hasProperty("telephoneVirtuel")) listOf("x86_64") else emptyList() }
     }

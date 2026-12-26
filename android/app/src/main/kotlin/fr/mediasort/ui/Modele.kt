@@ -47,6 +47,11 @@ sealed interface Ecran {
     data object Lieu : Ecran
     class Musique(val atelier: Atelier) : Ecran
     class EditerTags(val l: List<Morceau>) : Ecran
+    /** Remplir le tag [tag] de chaque morceau de [l], l'un après l'autre. */
+    class Completer(val tag: Tag, val l: List<Morceau>) : Ecran {
+        var rang by mutableIntStateOf(0)
+        var choix by mutableStateOf<Map<Morceau, String>>(emptyMap())
+    }
     /** Recherche des tags d'un album, ou d'un seul titre, sur Internet. */
     class Album(val l: List<Morceau>) : Ecran {
         val seul = l.size == 1 && l[0].t(Tag.ALBUM).isEmpty()

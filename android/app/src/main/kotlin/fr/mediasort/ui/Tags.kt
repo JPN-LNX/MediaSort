@@ -75,6 +75,7 @@ fun EcranEditer(m: Modele, l: List<Morceau>) {
     var image by remember { mutableStateOf<ChoixPochette?>(null) }
     var refusee by remember { mutableStateOf(false) }
     var quitter by remember { mutableStateOf(false) }
+    var genres by remember { mutableStateOf(false) }
     val illustres = l.count { it.illustre }
     val actuelle by produceState<Pochette?>(null, l) { value = l.find { it.illustre }?.let { withContext(Dispatchers.IO) { pochetteDe(it.chemin) } } }
     val choisir = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { u ->
@@ -133,6 +134,7 @@ fun EcranEditer(m: Modele, l: List<Morceau>) {
 
             Partie("Informations")
             for (k in UTILES) if (k in champs) champ(k)
+            BoutonSimple("Choisir le genre dans une liste") { genres = true }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { if (seul) nombre(0, "Piste"); nombre(1, if (seul) "sur" else "Nombre de pistes") }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { nombre(2, "Disque"); nombre(3, "sur") }
             if (totalSeul) Petit("Indiquez aussi le numéro, à gauche du total.", Couleurs.brique)
@@ -140,6 +142,10 @@ fun EcranEditer(m: Modele, l: List<Morceau>) {
             for (k in AUTRES) if (k in champs) champ(k)
             Interrupteur("Album à plusieurs artistes (compilation)", compil) { compil = it; compilTouchee = true }
         }
+    }
+    if (genres) {
+        val utilises = remember { genresUtilises(m.musique.orEmpty()) }
+        Choix("Genre", (utilises + GENRES_PROPOSES).distinctBy { it.lowercase() }, saisie[Tag.GENRE], { genres = false }, { it.orEmpty() to "" }) { saisie[Tag.GENRE] = it.orEmpty() }
     }
     if (quitter) Dialogue("Quitter sans enregistrer ?", "Oui, quitter", { quitter = false }, action = m::retour) { Text("Vos changements seront perdus.") }
 }
@@ -252,8 +258,11 @@ fun ControlerTags(m: Modele, l: List<Morceau>) {
                                 if (s.corrigeable && (d == Defaut.ARTISTE || d == Defaut.ALBUM)) Petit("Proposé : « ${s.titre} » partout.", Couleurs.bleu, true)
                             }
                         }
+                        s.manquant?.let { k ->
+                            GrosBouton("Compléter un par un", modifier = Modifier.padding(top = 8.dp)) { m.aller(Ecran.Completer(k, s.morceaux.sortedBy { it.chemin.path })) }
+                        }
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            TextButton({ m.morceauxCoches = s.morceaux.toSet(); m.aller(Ecran.EditerTags(s.morceaux)) }) { Text("Modifier ${if (s.morceaux.size > 1) "ces ${s.morceaux.size} morceaux" else "ce morceau"}") }
+                            TextButton({ m.morceauxCoches = s.morceaux.toSet(); m.aller(Ecran.EditerTags(s.morceaux)) }) { Text(if (s.morceaux.size == 1) "Modifier ce morceau" else if (s.manquant != null) "Donner la même valeur aux ${s.morceaux.size}" else "Modifier ces ${s.morceaux.size} morceaux") }
                             if (d == Defaut.POCHETTE && s.source == null) TextButton({ m.aller(Ecran.Album(s.morceaux)) }) { Text("Chercher sur Internet") }
                         }
                     }

@@ -4,14 +4,14 @@ import java.text.Normalizer
 
 /** Cherche ce qui cloche dans les tags et propose une correction quand elle est sûre. */
 enum class Defaut(val titre: String) {
-    MANQUE("Tags manquants"), ARTISTE("Artiste écrit de plusieurs façons"), ALBUM("Album écrit de plusieurs façons"),
+    MANQUE("Tags manquants"), GENRE("Genre donné par le reste de l’album"), ARTISTE("Artiste écrit de plusieurs façons"), ALBUM("Album écrit de plusieurs façons"),
     ARTISTE_ALBUM("Artiste de l’album manquant"), ANNEE("Années différentes dans un album"), DOUBLE("Pistes en double"),
     ABSENTE("Pistes absentes"), POCHETTE("Pochette absente")
 }
 
 class Souci(val defaut: Defaut, val titre: String, val detail: String, val morceaux: List<Morceau>,
-            val tags: Map<Morceau, Tags> = emptyMap(), val source: Morceau? = null) {
-    /** [source] : le morceau dont la pochette servira aux autres. */
+            val tags: Map<Morceau, Tags> = emptyMap(), val source: Morceau? = null, val manquant: Tag? = null) {
+    /** [source] : le morceau dont la pochette servira aux autres. [manquant] : le tag qui manque à tous ces morceaux. */
     val corrigeable get() = tags.isNotEmpty() || source != null
 }
 
@@ -34,8 +34,8 @@ fun controler(l: List<Morceau>): List<Souci> {
     val bons = l.filter { it.ecrivable }
     val r = ArrayList<Souci>()
 
-    for (k in listOf(Tag.TITRE, Tag.ARTISTE, Tag.ALBUM)) bons.filter { it.t(k).isEmpty() }.takeIf { it.isNotEmpty() }?.let {
-        r += Souci(Defaut.MANQUE, "${k.titre} : ${nombre(it.size, "morceau n’en a pas", "morceaux n’en ont pas")}", it.take(3).joinToString("\n") { m -> m.nom } + if (it.size > 3) "\n… et ${it.size - 3} de plus" else "", it)
+    for (k in A_COMPLETER) bons.filter { manque(it, k) }.takeIf { it.isNotEmpty() }?.let {
+        r += Souci(Defaut.MANQUE, "${k.titre} : ${nombre(it.size, "morceau n’en a pas", "morceaux n’en ont pas")}", it.take(3).joinToString("\n") { m -> m.nom } + if (it.size > 3) "\n… et ${it.size - 3} de plus" else "", it, manquant = k)
     }
 
     // le même nom, écrit autrement
@@ -60,6 +60,11 @@ fun controler(l: List<Morceau>): List<Souci> {
         val deja = g.map { it.t(Tag.ARTISTE_ALBUM) }.filter { it.isNotEmpty() }.distinct()
         val bon = if (deja.isEmpty()) DIVERS else deja.singleOrNull() ?: continue
         r += Souci(Defaut.ARTISTE_ALBUM, g[0].t(Tag.ALBUM), "${artistes.size} artistes. Proposé : « $bon », pour que l’album reste entier.", sans, sans.associateWith { mapOf(Tag.ARTISTE_ALBUM to bon) })
+    }
+    for (g in albums) {
+        val (sans, avec) = g.partition { manque(it, Tag.GENRE) }
+        val bon = avec.map { it.t(Tag.GENRE) }.distinct().singleOrNull() ?: continue
+        if (sans.isNotEmpty()) r += Souci(Defaut.GENRE, g[0].t(Tag.ALBUM), "${nombre(sans.size, "morceau", "morceaux")} sur ${g.size} sans genre. Proposé : « $bon », comme les autres.", sans, sans.associateWith { mapOf(Tag.GENRE to bon) })
     }
     // deux disques « Greatest Hits » du même dossier restent séparés si leur artiste d'album le dit
     for (g in albums.flatMap { a -> a.groupBy { cle(it.t(Tag.ARTISTE_ALBUM)) }.values }) {

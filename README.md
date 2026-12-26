@@ -33,12 +33,14 @@ MediaSort trie, date, range et vérifie les photos, les vidéos et les autres fi
 
 ![Sauvegarde et dossiers en double sous Android](captures/android/apercu-1.13.png)
 
+![Genres manquants sous Android](captures/android/apercu-1.16.png)
+
 ![Tags de musique sous Android](captures/android/apercu-1.11.png)
 
 ## Installer
 
 - **Debian :** télécharger [mediasort_3.2_all.deb](telechargements/debian/mediasort_3.2_all.deb), puis `sudo apt install ./mediasort_3.2_all.deb`
-- **Android 8 ou plus :** télécharger [MediaSort-1.15.apk](telechargements/android/MediaSort-1.15.apk) sur le téléphone et l'ouvrir
+- **Android 8 ou plus :** télécharger [MediaSort-1.16.apk](telechargements/android/MediaSort-1.16.apk) sur le téléphone et l'ouvrir
 
 Les anciennes versions sont dans [telechargements/](telechargements/).
 
