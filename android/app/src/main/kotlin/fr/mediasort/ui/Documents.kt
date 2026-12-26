@@ -63,23 +63,32 @@ fun EcranDocuments(m: Modele) {
             item { Text("MediaSort lit le nom et le texte de vos documents, sur le téléphone et sans Internet, puis les classe par sujet. Touchez un document pour l’ouvrir ou changer son classement.") }
             item { Reglage("Chercher dans", m.nomDossier(m.racine)) { m.aller(Ecran.ChoixDossier("Chercher dans", m.racine) { m.choisirRacine(it) }) } }
             item { Reglage("Ranger dans", m.nomDossier(dest)) { m.aller(Ecran.ChoixDossier("Ranger dans", parent) { dans = it.path }) } }
+            item {
+                Carton {
+                    Interrupteur("Lire aussi les photos de papiers", m.photosDePapiers) { m.photosDePapiers = it; m.chercherDocuments(dest) }
+                    Petit("Factures, tickets, ordonnances photographiés… C’est long s’il y a beaucoup de photos : plusieurs secondes pour chacune. Rien n’est relu la fois suivante.")
+                    Interrupteur("Retirer les dossiers devenus vides", vider) { vider = it }
+                }
+            }
             if (l.isEmpty()) item { Text("Aucun document à ranger ici.", fontWeight = FontWeight.Bold) } else item {
-                Carton { Interrupteur("Retirer les dossiers devenus vides", vider) { vider = it } }
                 val d = l.count { it.classement.categorie.isNotEmpty() && !it.classement.sure }
-                if (d > 0) Box(Modifier.padding(top = 8.dp)) { Petit("${nombre(d, "document est", "documents sont")} à vérifier : MediaSort n’en est pas sûr et ${if (d > 1) "ne les a pas cochés" else "ne l’a pas coché"}.") }
+                if (d > 0) Box(Modifier.padding(top = 8.dp)) {
+                    val f = l.count { it.lecture == Lecture.PHOTO }
+                    Petit("${nombre(d, "document est", "documents sont")} à vérifier : MediaSort n’en est pas sûr et ${if (d > 1) "ne les a pas cochés" else "ne l’a pas coché"}." + if (f > 0) " Les photos de papiers ne sont jamais cochées d’avance." else "") }
             }
             for ((nom, x) in groupes) {
                 item(key = "c$nom") {
                     Text("${nom.ifEmpty { "Non reconnus, laissés en place" }} (${x.size})", Modifier.padding(top = 10.dp), fontWeight = FontWeight.Bold, color = if (nom.isEmpty()) Couleurs.gris else Couleurs.vert)
-                    if (nom.isEmpty()) Petit("Un document photographié ou scanné n’a pas de texte : seul son nom compte. Touchez-le pour le classer vous-même.")
+                    if (nom.isEmpty()) Petit("Texte trop court, illisible ou sans mot connu. Touchez un document pour le classer vous-même.")
                 }
                 items(x, key = { it.fichier.chemin.path }) { d ->
                     Row(Modifier.fillMaxWidth().clickable { ouvert = d }.heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
                         if (nom.isNotEmpty()) Checkbox(d in lot, { m.documentsCoches = if (d in lot) lot - d else lot + d }) else Spacer(Modifier.width(16.dp))
+                        if (d.lecture == Lecture.PHOTO) Vignette(d.fichier.chemin, Modifier.padding(end = 10.dp).size(56.dp))
                         Column(Modifier.weight(1f)) {
                             Nom(d.fichier.nom)
                             Petit(m.nomDossier(d.fichier.dossier))
-                            if (nom.isNotEmpty()) Petit((if (d.classement.sure) "Mots : " else "À vérifier : ") + d.classement.mots.joinToString(), if (d.classement.sure) Couleurs.gris else Couleurs.brique)
+                            if (nom.isNotEmpty()) Petit((if (!d.classement.sure) "À vérifier : " else if (d.lecture == Lecture.SCAN) "Lu sur le scan : " else "Mots : ") + d.classement.mots.joinToString(), if (d.classement.sure) Couleurs.gris else Couleurs.brique)
                         }
                     }
                 }

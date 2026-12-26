@@ -91,6 +91,8 @@ class Message(
 /** Où va la sauvegarde. [adresse] : un chemin pour une carte SD, ou l'adresse donnée par le sélecteur d'Android. */
 class Destination(val adresse: String, val nom: String)
 
+private val VOTRE_CHOIX = listOf("votre choix")
+
 class Modele(app: Application) : AndroidViewModel(app) {
     private val ctx: Context get() = getApplication()
     private val reglages = app.getSharedPreferences("mediasort", 0)
@@ -451,20 +453,31 @@ class Modele(app: Application) : AndroidViewModel(app) {
 
     // ------------------------------------------------ documents
 
-    private var documentsDe: Pair<File, File>? = null
+    private var documentsDe: Triple<File, File, Boolean>? = null
+    var photosDePapiers by mutableStateOf(false)
 
     fun chercherDocuments(dest: File) {
         val r = racine
         // retour du choix d'un dossier sans rien changer : les classements faits à la main restent
-        if (documents != null && documentsDe == r to dest) return
-        documentsDe = r to dest
+        if (documents != null && documentsDe == Triple(r, dest, photosDePapiers)) return
+        val photos = photosDePapiers
+        documentsDe = Triple(r, dest, photos)
+        // les classements faits à la main survivent à une nouvelle recherche
+        val choisis = documents.orEmpty().filter { it.classement.mots == VOTRE_CHOIX }.associate { it.fichier.chemin to it.classement }
         documents = null
         documentsCoches = emptySet()
-        chercher("Lecture des documents", { p, s -> chercherDocuments(r, dest, p, s) }) { l -> documentsCoches = l.filterTo(HashSet()) { it.classement.sure }; documents = l }
+        chercher("Lecture des documents", { p, s ->
+            // le classement des scans reste dans la partie privée de l'application
+            LecteurAndroid(ctx).use { chercherDocuments(r, dest, p, s, it, MemoireScans(File(ctx.noBackupFilesDir, "scans.txt")), photos) }
+        }) { x ->
+            val l = x.map { d -> choisis[d.fichier.chemin]?.let { DocumentLu(d.fichier, it, d.lecture) } ?: d }
+            documentsCoches = l.filterTo(HashSet()) { it.classement.sure }
+            documents = l
+        }
     }
 
     fun reclasser(d: DocumentLu, categorie: String) {
-        val n = DocumentLu(d.fichier, Classement(categorie, true, listOf("votre choix")))
+        val n = DocumentLu(d.fichier, Classement(categorie, true, VOTRE_CHOIX), d.lecture)
         documents = documents?.map { if (it == d) n else it }
         documentsCoches = documentsCoches - d + n
     }

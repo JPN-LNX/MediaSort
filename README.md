@@ -28,6 +28,8 @@ MediaSort trie, date, range et vérifie les photos, les vidéos et les autres fi
 
 ![Grand ménage, tri rapide et documents sous Android](captures/android/apercu-1.14.png)
 
+![Documents scannés sous Android](captures/android/apercu-1.15.png)
+
 ![Sauvegarde et dossiers en double sous Android](captures/android/apercu-1.13.png)
 
 ![Tags de musique sous Android](captures/android/apercu-1.11.png)
@@ -35,7 +37,7 @@ MediaSort trie, date, range et vérifie les photos, les vidéos et les autres fi
 ## Installer
 
 - **Debian :** télécharger [mediasort_3.1_all.deb](telechargements/debian/mediasort_3.1_all.deb), puis `sudo apt install ./mediasort_3.1_all.deb`
-- **Android 8 ou plus :** télécharger [MediaSort-1.14.apk](telechargements/android/MediaSort-1.14.apk) sur le téléphone et l'ouvrir
+- **Android 8 ou plus :** télécharger [MediaSort-1.15.apk](telechargements/android/MediaSort-1.15.apk) sur le téléphone et l'ouvrir
 
 Les anciennes versions sont dans [telechargements/](telechargements/).
 
@@ -54,4 +56,4 @@ La clé de signature Android n'est pas dans ce dépôt et ne doit jamais y être
 
 ## Données et composants
 
-Villes : [GeoNames](https://www.geonames.org) (CC BY 4.0). Contours des pays : Natural Earth. Lecture des PDF sous Android : [PdfBox-Android](https://github.com/TomRoush/PdfBox-Android) (Apache 2.0). Recherche de tags : [MusicBrainz](https://musicbrainz.org) et [Cover Art Archive](https://coverartarchive.org). Détails et licences dans [le fichier copyright](debian/paquet/usr/share/doc/mediasort/copyright).
+Villes : [GeoNames](https://www.geonames.org) (CC BY 4.0). Contours des pays : Natural Earth. Lecture des PDF sous Android : [PdfBox-Android](https://github.com/TomRoush/PdfBox-Android) (Apache 2.0). Lecture des scans sous Android : [Tesseract](https://github.com/tesseract-ocr/tesseract) et [Tesseract4Android](https://github.com/adaptech-cz/Tesseract4Android) (Apache 2.0). Recherche de tags : [MusicBrainz](https://musicbrainz.org) et [Cover Art Archive](https://coverartarchive.org). Détails et licences dans [le fichier copyright](debian/paquet/usr/share/doc/mediasort/copyright).
