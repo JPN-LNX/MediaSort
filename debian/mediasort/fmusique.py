@@ -7,7 +7,8 @@ from PyQt5.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, Q
                              QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea,
                              QSplitter, QStyle, QTableWidget, QTableWidgetItem, QTreeWidgetItem, QVBoxLayout, QWidget)
 
-from . import dates, doublons, musique
+from . import controle, dates, doublons, musique
+from .fgenres import Completer, completer
 from .fmusique_outils import IMAGE, MODIFIE, Controler, Internet, Nettoyer, image
 from .outils import arbre, boutons, executer, texte_simple
 
@@ -236,6 +237,8 @@ class Fiche(QScrollArea):
             a.setToolTip('Vider ce tag')
             a.triggered.connect(lambda *_: self.poser(c, ''))
             x.vider = a
+            if c == 'genre':
+                completer(x, controle.GENRES)
             x.editingFinished.connect(lambda: self.saisi(c))
         self.champs[c] = x
         return x
@@ -366,17 +369,19 @@ class Musique(QDialog):
         self.b_noms = QPushButton('Remplir d’après les noms…')
         self.b_nettoyer = QPushButton('Nettoyer…')
         self.b_controler = QPushButton('Contrôler…')
+        self.b_genres = QPushButton('Compléter un par un…')
         self.b_internet = QPushButton('Chercher sur Internet…')
         self.b_renommer = QPushButton('Renommer d’après les tags…')
         self.b_ranger = QPushButton('Ranger par artiste et album…')
         self.b_oublier = QPushButton('Oublier les modifications')
         for b, f in ((self.b_noms, self.depuis_noms), (self.b_nettoyer, self.nettoyer), (self.b_controler, self.controler),
-                     (self.b_internet, self.internet), (self.b_renommer, lambda: self.deplacer(False)),
+                     (self.b_genres, self.genres), (self.b_internet, self.internet), (self.b_renommer, lambda: self.deplacer(False)),
                      (self.b_ranger, lambda: self.deplacer(True)), (self.b_oublier, self.oublier)):
             b.clicked.connect(f)
-        self.actions = (self.b_noms, self.b_nettoyer, self.b_controler, self.b_internet, self.b_renommer, self.b_ranger)
+        self.actions = (self.b_noms, self.b_nettoyer, self.b_controler, self.b_genres, self.b_internet, self.b_renommer,
+                        self.b_ranger)
         h1, h2 = QHBoxLayout(), QHBoxLayout()
-        for h, t, l in ((h1, 'Tags :', self.actions[:4]), (h2, 'Fichiers :', self.actions[4:])):
+        for h, t, l in ((h1, 'Tags :', self.actions[:5]), (h2, 'Fichiers :', self.actions[5:])):
             e = QLabel(t)
             e.setMinimumWidth(62)
             h.addWidget(e)
@@ -424,7 +429,7 @@ class Musique(QDialog):
     def showEvent(self, e):
         super().showEvent(e)
         if self.direct is not None and self.b_ranger.isEnabled():
-            QTimer.singleShot(0, lambda d=self.direct: self.deplacer(d))
+            QTimer.singleShot(0, self.genres if self.direct == 'genres' else lambda d=self.direct: self.deplacer(d))
         self.direct = None
 
     def remplir(self):
@@ -563,6 +568,11 @@ class Musique(QDialog):
 
     def controler(self):
         d = Controler(self.portee(), self)
+        if d.exec_():
+            self.retenir(d.valeurs)
+
+    def genres(self):
+        d = Completer(self.portee(), self.confirmer, self)
         if d.exec_():
             self.retenir(d.valeurs)
 

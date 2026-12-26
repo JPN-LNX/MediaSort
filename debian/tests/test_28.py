@@ -96,7 +96,7 @@ ec(D+'/v1/v2/arrive','x'); f,e=FD.retirer([D+'/v1'],[]); ok('plus vide',not f an
 ec(D+'/copies/vac/a.jpg',b'Z'*2500); f,e=FD.retirer([],[(D+'/vac',[D+'/copies/vac'])]); ok('garde change',not f and len(e)==1 and not jet); J('copies/vac/a.jpg')
 os.rename(D+'/copies',D+'/parti'); f,e=FD.retirer([],[(D+'/vac',[D+'/copies/vac'])]); ok('garde disparu',not f and len(e)==1 and not jet); os.rename(D+'/parti',D+'/copies')
 f,e=FD.retirer([],[(D+'/vac',[D+'/vac'])]); ok('jamais lui-meme',not f and not jet)
-w=ui.Fenetre(D); w.resize(1200,700); w.show(); QTest.qWait(200); BT=w.accueil.boutons; ok('accueil sans defilement',len(BT)==20 and w.accueil.verticalScrollBar().maximum()==0,(len(BT),w.accueil.verticalScrollBar().maximum())); shot(w,'u_accueil')
+w=ui.Fenetre(D); w.resize(1200,700); w.show(); QTest.qWait(200); BT=w.accueil.boutons; ok('accueil sans defilement',len(BT)==21 and w.accueil.verticalScrollBar().maximum()==0,(len(BT),w.accueil.verticalScrollBar().maximum())); shot(w,'u_accueil')
 err=[]
 def g1():
     d=app.activeModalWidget()

@@ -15,7 +15,7 @@ av=et(); C.disques=lambda:[('USB',K,1<<34)]; C.meme_disque=lambda *a:False
 dem=[]; rep=[True]; ui.confirmer=lambda p,t,*a:(dem.append(t),rep[0])[1]; msgs=[]; ui.Fenetre.bilan=lambda s,t,e:msgs.append((t,e)); jet=[]
 def corb(p): jet.append(p); os.remove(p)
 doublons.corbeille=corb
-w=ui.Fenetre(D); w.sous.isChecked() and w.regler_sous(False); w.resize(1200,700); w.show(); QTest.qWait(200); BT=w.accueil.boutons; ok('accueil',len(BT)==20 and w.accueil.verticalScrollBar().maximum()==0,(len(BT),w.accueil.verticalScrollBar().maximum())); shot(w,'w_accueil')
+w=ui.Fenetre(D); w.sous.isChecked() and w.regler_sous(False); w.resize(1200,700); w.show(); QTest.qWait(200); BT=w.accueil.boutons; ok('accueil',len(BT)==21 and w.accueil.verticalScrollBar().maximum()==0,(len(BT),w.accueil.verticalScrollBar().maximum())); shot(w,'w_accueil')
 err=[]; vus=[]; suite=[]
 def pas():
     if not suite: return

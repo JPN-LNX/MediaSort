@@ -38,7 +38,7 @@ def et(): return {os.path.relpath(os.path.join(a,n),R):(open(os.path.join(a,n),'
 av=et(); t0=time.time(); l,ec=D.chercher(R,R+'/'+D.NOM); print('lecture',round(time.time()-t0,2)); C={os.path.relpath(c.fichier.chemin,R):(c.categorie,c.certitude) for c in l}
 ok('formats',{k:v[0] for k,v in C.items()}=={'vrac/scan1.pdf':'Banque','vrac/a.docx':'Travail','vrac/b.odt':'Logement','c.xlsx':'Impôts','d.txt':'École et études','e.txt':'Voyages','f.rtf':'Banque','casse.pdf':'','casse.docx':'','bombe.odt':'','-q.txt':'','facture.txt':'Factures','vrac/facture.txt':'Factures','vrac/anciens/facture 3.txt':'Factures'},C); ok('lecture seule',et()==av); ok('sans sous-dossiers',all('/' not in os.path.relpath(c.fichier.chemin,R) for c in D.chercher(R,R+'/'+D.NOM,False)[0]))
 # --- fenêtres
-ui.confirmer=lambda *a:True; msgs=[]; ui.Fenetre.bilan=lambda s,t,e:msgs.append((t,e)); w=ui.Fenetre(R); w.resize(1200,700); w.show(); QTest.qWait(200); BT=w.accueil.boutons; m=w.accueil.verticalScrollBar().maximum(); ok('accueil',len(BT)==20 and m==0,(len(BT),m)); shot(w,'v_accueil'); err=[]
+ui.confirmer=lambda *a:True; msgs=[]; ui.Fenetre.bilan=lambda s,t,e:msgs.append((t,e)); w=ui.Fenetre(R); w.resize(1200,700); w.show(); QTest.qWait(200); BT=w.accueil.boutons; m=w.accueil.verticalScrollBar().maximum(); ok('accueil',len(BT)==21 and m==0,(len(BT),m)); shot(w,'v_accueil'); err=[]
 def attendre(cl,f):
     def g():
         d=app.activeModalWidget()
