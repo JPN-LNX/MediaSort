@@ -74,6 +74,9 @@ private fun Application(m: Modele) {
             Ecran.Rassembler -> EcranRassembler(m)
             Ecran.Sauver -> EcranSauver(m)
             Ecran.Dossiers -> EcranDossiers(m)
+            Ecran.TriRapide -> EcranTriRapide(m)
+            Ecran.Documents -> EcranDocuments(m)
+            Ecran.Menage -> EcranMenage(m)
             Ecran.Doublons -> EcranDoublons(m)
             Ecran.Carte -> EcranCarte(m)
             Ecran.Sauvegarde -> EcranSauvegarde(m)
@@ -180,6 +183,7 @@ private val TOUS_FICHIERS = listOf(
     Bouton("Dossiers vides ou en double", Icons.Outlined.FolderCopy, Ecran.Dossiers),
     Bouton("Fichiers abîmés", Icons.Outlined.BrokenImage, Ecran.Abimes),
     Bouton("Faire de la place", Icons.Outlined.CleaningServices, Ecran.Place),
+    Bouton("Ranger les documents", Icons.Outlined.Description, Ecran.Documents, "Factures, banque, santé…"),
     Bouton("Voir tous les fichiers", Icons.Outlined.GridView, Ecran.Tous),
 )
 
@@ -256,13 +260,17 @@ private fun Accueil(m: Modele) {
                 m.aller(Ecran.ChoixDossier("Où chercher ?", m.racine) { m.choisirRacine(it) })
             }
             BoutonLarge("Faire le bilan", "Doublons, dates, fichiers abîmés", Icons.Outlined.Checklist, Couleurs.bleu) { m.aller(Ecran.Bilan) }
+            BoutonLarge("Grand ménage", "Pas à pas, de la sauvegarde au rangement", Icons.Outlined.AutoAwesome, Couleurs.bleu) { m.ouvrirMenage() }
         }
         Section("Tous les fichiers", "Photos, vidéos, musique, documents…", Couleurs.vert) {
             BoutonLarge("Trouver les doublons", "Fichiers identiques et photos qui se ressemblent", Icons.Outlined.ContentCopy, Couleurs.vert) { m.aller(Ecran.Doublons) }
             BoutonLarge("Tout rassembler", "Des fichiers partout ? Réunissez-les dans un seul dossier", Icons.Outlined.MoveToInbox, Couleurs.vert) { m.aller(Ecran.Rassembler) }
             Grille(m, TOUS_FICHIERS, Couleurs.vert)
         }
-        Section("Images et vidéos", "", Couleurs.orange) { Grille(m, IMAGES, Couleurs.orange) }
+        Section("Images et vidéos", "", Couleurs.orange) {
+            BoutonLarge("Tri rapide", "Une photo à la fois : à droite on garde, à gauche on jette", Icons.Outlined.Swipe, Couleurs.orange) { m.aller(Ecran.TriRapide) }
+            Grille(m, IMAGES, Couleurs.orange)
+        }
         Section("Musique", "", Couleurs.violet) {
             BoutonLarge("Modifier les tags", "Titre, artiste, album, pochette, paroles…", Icons.Outlined.Edit, Couleurs.violet) { m.aller(Ecran.Musique(Atelier.MODIFIER)) }
             Grille(m, MUSIQUE, Couleurs.violet)
@@ -298,10 +306,13 @@ private fun EcranAide(m: Modele) = Page("Aide", m::retour) {
             "Vous gardez toujours la main" to "MediaSort vous montre ce qu’il va faire avant d’agir. « Annuler la dernière action », sur l’accueil, remet tout comme avant.",
             "Où vont les fichiers jetés ?" to "Dans la corbeille de MediaSort. Ils y restent, et prennent de la place, jusqu’à ce que vous la vidiez. Pensez à la vider avant de désinstaller l’application.",
             "Comment marche la sauvegarde ?" to "« Faire la sauvegarde » copie sur une clé ou une carte ce qui est nouveau ou modifié, puis relit chaque copie. Tout se trouve dans « Sauvegarde MediaSort », dans des dossiers ordinaires : vous pouvez l’ouvrir sur un ordinateur. Rien n’y est jamais effacé, même si vous effacez l’original.",
+            "Par où commencer ?" to "Par « Grand ménage ». Il enchaîne sauvegarde, rassemblement, doublons, photos ratées, dates et rangement. Vous pouvez passer une étape, vous arrêter et reprendre plus tard.",
             "Vous ne retrouvez plus rien ?" to "« Tout rassembler » déplace vos images, vidéos, documents et musiques dans un seul dossier, « Tout rassemblé », classés par type. Les fichiers cachés et ceux de WhatsApp et des autres applications restent à leur place.",
             "Pourquoi une date est-elle fausse ?" to "L’horloge de l’appareil était mal réglée, la photo a été numérisée, ou une copie a changé la date du fichier. MediaSort compare la date inscrite dans la photo, le nom du fichier et celui du dossier. Si une photo est datée très loin de ses voisines numérotées, elle est signalée aussi.",
             "Quelle photo garder ?" to "Quand des photos se ressemblent, « Comparer côte à côte » les montre deux par deux. MediaSort propose la plus grande, puis la plus nette. C’est vous qui choisissez : rien n’est coché d’avance.",
             "Et mes photos WhatsApp ?" to "WhatsApp et les autres applications cherchent leurs fichiers à un endroit précis. MediaSort ne les renomme pas, ne les range pas et ne les coche jamais d’office. Vous pouvez leur donner une date.",
+            "Comment sont classés les documents ?" to "« Ranger les documents » lit le nom et le texte des fichiers, sur le téléphone, et cherche des mots comme « facture » ou « ordonnance ». Il ne coche que les cas sûrs. Un papier photographié ou scanné n’a pas de texte : seul son nom compte.",
+            "Et le tri rapide ?" to "Vos choix sont retenus même si vous quittez l’application. Rien ne part à la corbeille avant que vous touchiez « Terminer » et confirmiez.",
             "Et ma musique ?" to "Un morceau porte des tags : titre, artiste, album, année, numéro et genre. MediaSort peut les remplir d’après le nom du fichier, ou renommer et ranger les fichiers d’après leurs tags. Le son ne change jamais.",
             "Que fait MediaSort sur Internet ?" to "Une seule chose, et seulement si vous le demandez : chercher les tags et la pochette d’une musique dans les bases libres MusicBrainz et Cover Art Archive. Seuls l’artiste et l’album, ou le titre, sont envoyés, avec l’adresse de la page GitHub de MediaSort. Vos fichiers ne quittent jamais le téléphone.",
             "Google Photos" to "Google Photos sauvegarde d’office les photos de l’appareil photo, pas forcément celles des autres dossiers. Après un rangement, vérifiez dans ses réglages les dossiers sauvegardés.",
@@ -320,6 +331,7 @@ private fun EcranAide(m: Modele) = Page("Aide", m::retour) {
         }
         Petit("Tags de musique : MusicBrainz, données CC0. Pochettes : Cover Art Archive.")
         Petit("Villes : GeoNames, licence CC BY 4.0. Contours des pays : Natural Earth, domaine public.")
-        Petit("MediaSort pour Android, version 1.13")
+        Petit("Lecture des PDF : PdfBox-Android, licence Apache 2.0.")
+        Petit("MediaSort pour Android, version 1.14")
     }
 }

@@ -2,7 +2,7 @@
 
 MediaSort trie, date, range et vérifie les photos, les vidéos et les autres fichiers. Il fonctionne sans Internet, sous Debian et sous Android. Seule la recherche de tags de musique, facultative, utilise Internet.
 
-- **Grand ménage** : un assistant enchaîne sauvegarde, rassemblement, doublons, photos ratées, dates et rangement (Debian)
+- **Grand ménage** : un assistant enchaîne sauvegarde, rassemblement, doublons, photos ratées, dates et rangement
 - **Trouver les doublons**, pour tous les types de fichiers
 - **Tout rassembler** : réunir dans un seul dossier les images, vidéos, documents et musiques éparpillés
 - **Corriger les dates** incohérentes et **renommer** en masse
@@ -10,8 +10,8 @@ MediaSort trie, date, range et vérifie les photos, les vidéos et les autres fi
 - **Voir les photos sur une carte**
 - **Faire la sauvegarde** sur une clé, un disque ou une carte SD, avec contrôle de chaque copie
 - Trouver les **dossiers vides ou en double**
-- **Ranger les documents** : factures, banque, santé, impôts…, d'après leur nom et leur texte, sans Internet (Debian)
-- **Tri rapide** : les photos défilent une par une, à droite on garde, à gauche on jette (Debian)
+- **Ranger les documents** : factures, banque, santé, impôts…, d'après leur nom et leur texte, sans Internet
+- **Tri rapide** : les photos défilent une par une, à droite on garde, à gauche on jette
 - **Vérifier une sauvegarde** et repérer les **fichiers abîmés**
 - **Faire de la place**, **trier les photos ratées** et **ajouter un lieu** aux photos
 - **Trier la musique** : tags, noms de fichiers, rangement par artiste et album
@@ -26,6 +26,8 @@ MediaSort trie, date, range et vérifie les photos, les vidéos et les autres fi
 
 ![Accueil sous Android](captures/android/apercu-1.12.png)
 
+![Grand ménage, tri rapide et documents sous Android](captures/android/apercu-1.14.png)
+
 ![Sauvegarde et dossiers en double sous Android](captures/android/apercu-1.13.png)
 
 ![Tags de musique sous Android](captures/android/apercu-1.11.png)
@@ -33,7 +35,7 @@ MediaSort trie, date, range et vérifie les photos, les vidéos et les autres fi
 ## Installer
 
 - **Debian :** télécharger [mediasort_3.0_all.deb](telechargements/debian/mediasort_3.0_all.deb), puis `sudo apt install ./mediasort_3.0_all.deb`
-- **Android 8 ou plus :** télécharger [MediaSort-1.13.apk](telechargements/android/MediaSort-1.13.apk) sur le téléphone et l'ouvrir
+- **Android 8 ou plus :** télécharger [MediaSort-1.14.apk](telechargements/android/MediaSort-1.14.apk) sur le téléphone et l'ouvrir
 
 Les anciennes versions sont dans [telechargements/](telechargements/).
 
@@ -52,4 +54,4 @@ La clé de signature Android n'est pas dans ce dépôt et ne doit jamais y être
 
 ## Données et composants
 
-Villes : [GeoNames](https://www.geonames.org) (CC BY 4.0). Contours des pays : Natural Earth. Recherche de tags : [MusicBrainz](https://musicbrainz.org) et [Cover Art Archive](https://coverartarchive.org). Détails et licences dans [le fichier copyright](debian/paquet/usr/share/doc/mediasort/copyright).
+Villes : [GeoNames](https://www.geonames.org) (CC BY 4.0). Contours des pays : Natural Earth. Lecture des PDF sous Android : [PdfBox-Android](https://github.com/TomRoush/PdfBox-Android) (Apache 2.0). Recherche de tags : [MusicBrainz](https://musicbrainz.org) et [Cover Art Archive](https://coverartarchive.org). Détails et licences dans [le fichier copyright](debian/paquet/usr/share/doc/mediasort/copyright).

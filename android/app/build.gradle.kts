@@ -19,8 +19,8 @@ android {
         applicationId = "fr.mediasort.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 14
-        versionName = "1.13"
+        versionCode = 15
+        versionName = "1.14"
     }
     signingConfigs {
         if (cle.isNotEmpty()) create("release") {
@@ -34,7 +34,7 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "regles.pro")
             signingConfig = signingConfigs.findByName("release")
         }
     }
@@ -42,6 +42,8 @@ android {
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true }
     androidResources { localeFilters += "fr" }
+    // tables de chiffrement post-quantique amenées par PdfBox, inutiles pour lire un PDF
+    packaging { resources { excludes += "org/bouncycastle/pqc/**" } }
     lint { abortOnError = false; checkReleaseBuilds = false }
 }
 
@@ -56,6 +58,5 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.activity:activity-compose:1.12.1")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.10.0")
-
-
+    implementation("com.tom-roush:pdfbox-android:2.0.27.0")        // texte des PDF
 }
